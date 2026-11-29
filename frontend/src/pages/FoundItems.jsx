@@ -2,12 +2,14 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { MdAdd, MdArrowBack, MdDeleteOutline } from 'react-icons/md';
+import ItemDetailModal from '../components/ItemDetailModal';
 
 export default function FoundItems() {
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [detailItem, setDetailItem] = useState(null);
 
   const role = localStorage.getItem('role'); 
 
@@ -40,14 +42,29 @@ export default function FoundItems() {
     return new Date(dateString).toLocaleDateString('en-GB'); 
   };
 
-  // --- CARD CLICK LOGIC (Selection Mode Only) ---
+    // --- CARD CLICK LOGIC ---
   const handleCardClick = (item) => {
-    if (role !== 'ADMIN' || !isSelectionMode) return;
+    if (role === 'ADMIN' && isSelectionMode) {
+      if (selectedIds.includes(item.id)) {
+        setSelectedIds(selectedIds.filter(id => id !== item.id));
+      } else {
+        setSelectedIds([...selectedIds, item.id]);
+      }
+      return;
+    }
+    setDetailItem(item);
+  };
 
-    if (selectedIds.includes(item.id)) {
-      setSelectedIds(selectedIds.filter(id => id !== item.id));
-    } else {
-      setSelectedIds([...selectedIds, item.id]);
+  // --- SINGLE DELETE (Admin) ---
+  const handleSingleDelete = async () => {
+    if (!detailItem) return;
+    if (!window.confirm(`Are you sure you want to remove "${detailItem.item_name}"? This cannot be undone.`)) return;
+    try {
+      await api.delete(`items/${detailItem.id}/`);
+      setDetailItem(null);
+      fetchItems();
+    } catch (error) {
+      alert("Failed to remove item.");
     }
   };
 
@@ -149,7 +166,7 @@ export default function FoundItems() {
                     key={item.id} 
                     onClick={() => handleCardClick(item)}
                     className={`bg-white rounded-[2rem] shadow-2xl overflow-hidden opacity-90 grayscale-[10%] transform transition-all w-full
-                      ${role === 'ADMIN' && isSelectionMode ? 'cursor-pointer hover:scale-105 hover:shadow-[0_10px_40px_rgba(175,0,0,0.3)]' : ''}
+                      cursor-pointer hover:scale-105 hover:shadow-[0_10px_40px_rgba(175,0,0,0.3)]
                       ${selectedIds.includes(item.id) ? 'ring-4 ring-[#AF0000] scale-105 grayscale-0 opacity-100' : ''}`} 
                     style={{ minHeight: '180px' }}
                   >
@@ -170,7 +187,7 @@ export default function FoundItems() {
       </div>
 
       {/* Floating Action Buttons */}
-      {role && !showModal && !isSelectionMode && (
+      {role && !showModal && !detailItem && !isSelectionMode && (
         <div className="fixed bottom-8 right-8 z-40 flex flex-col gap-4">
           {role === 'ADMIN' && (
             <button 
@@ -189,6 +206,20 @@ export default function FoundItems() {
             <MdAdd size={32} />
           </button>
         </div>
+      )}
+
+      {/* ITEM DETAILS MODAL */}
+      {detailItem && (
+        <ItemDetailModal item={detailItem} onClose={() => setDetailItem(null)}>
+          {role === 'ADMIN' && (
+            <button
+              onClick={handleSingleDelete}
+              className="w-full py-3 bg-red-600 text-white font-bold rounded-2xl hover:bg-red-700 transition-colors"
+            >
+              REMOVE
+            </button>
+          )}
+        </ItemDetailModal>
       )}
 
       {/* SMART MODAL */}

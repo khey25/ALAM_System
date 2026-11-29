@@ -11,11 +11,19 @@ PUBLIC_ITEM_FIELDS = (
     'id', 'item_name', 'category', 'category_display',
     'location_found', 'date_logged', 'status', 'status_display',
     'claimed_date', 'claimed_time', 'claimed_location',
+    'found_date', 'found_time',
 )
 
 # Students / Staff: public fields + masked claimer email
 MEMBER_ITEM_FIELDS = PUBLIC_ITEM_FIELDS + ('claimed_by_email',)
 
+# Student reports use "Date Lost:", so they never match this pattern.
+FOUND_DATETIME_REGEX = re.compile(r'\|\s*Date:\s*(\d{4}-\d{2}-\d{2})\s*\|\s*Time:\s*(\d{1,2}:\d{2})')
+
+
+def parse_found_datetime(description):
+    match = FOUND_DATETIME_REGEX.search(description or '')
+    return (match.group(1), match.group(2)) if match else (None, None)
 
 def mask_email(email):
     """
@@ -43,6 +51,8 @@ class LostItemSerializer(serializers.ModelSerializer):
     reporter_email = serializers.CharField(source='logged_by.email', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     category_display = serializers.CharField(source='get_category_display', read_only=True)
+    found_date = serializers.SerializerMethodField()
+    found_time = serializers.SerializerMethodField()
 
     class Meta:
         model = LostItem
@@ -55,7 +65,13 @@ class LostItemSerializer(serializers.ModelSerializer):
         if user is None or not user.is_authenticated:
             return None
         return getattr(user, 'role', None)
+    
+    def get_found_date(self, obj):
+        return parse_found_datetime(obj.description)[0]
 
+    def get_found_time(self, obj):
+        return parse_found_datetime(obj.description)[1]
+    
     def to_representation(self, instance):
         data = super().to_representation(instance)
         role = self._get_viewer_role()

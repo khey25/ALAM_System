@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { MdAdd, MdArrowBack, MdDeleteOutline } from 'react-icons/md';
+import ItemDetailModal from '../components/ItemDetailModal';
 
 export default function LostItems() {
   const navigate = useNavigate();
@@ -14,6 +15,7 @@ export default function LostItems() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [actionItem, setActionItem] = useState(null); 
   const [showClaimModal, setShowClaimModal] = useState(false);
+  const [detailItem, setDetailItem] = useState(null);
 
   // Bulk Delete States
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -47,10 +49,9 @@ export default function LostItems() {
   };
 
   // --- CARD CLICK LOGIC ---
+    // --- CARD CLICK LOGIC ---
   const handleCardClick = (item) => {
-    if (role !== 'ADMIN') return;
-
-    if (isSelectionMode) {
+    if (role === 'ADMIN' && isSelectionMode) {
       if (selectedIds.includes(item.id)) {
         setSelectedIds(selectedIds.filter(id => id !== item.id));
       } else {
@@ -58,14 +59,13 @@ export default function LostItems() {
       }
       return;
     }
-
-    if (item.status === 'CLAIMED') return; 
-    setActionItem(item);
+    setDetailItem(item);
   };
 
   // --- SINGLE DELETE ---
   const handleSingleDelete = async () => {
     if (!actionItem) return;
+        if (!window.confirm(`Are you sure you want to remove "${actionItem.item_name}"? This cannot be undone.`)) return;
     try {
       await api.delete(`items/${actionItem.id}/`);
       setActionItem(null);
@@ -194,7 +194,7 @@ export default function LostItems() {
                     key={item.id} 
                     onClick={() => handleCardClick(item)}
                     className={`bg-white rounded-[2rem] shadow-2xl overflow-hidden transform transition-all w-full
-                      ${role === 'ADMIN' && item.status !== 'CLAIMED' ? 'cursor-pointer hover:scale-105 hover:shadow-[0_10px_40px_rgba(175,0,0,0.3)]' : ''} 
+                      cursor-pointer hover:scale-105 hover:shadow-[0_10px_40px_rgba(175,0,0,0.3)] 
                       ${selectedIds.includes(item.id) ? 'ring-4 ring-[#AF0000] scale-105' : ''}
                       ${item.status === 'CLAIMED' ? 'opacity-80 grayscale-[20%]' : ''}`}
                     style={{ minHeight: '180px' }}
@@ -222,7 +222,7 @@ export default function LostItems() {
       </div>
 
       {/* Floating Action Buttons */}
-      {role && !showAddModal && !actionItem && !isSelectionMode && (
+      {role && !showAddModal && !actionItem && !detailItem && !isSelectionMode && (
         <div className="fixed bottom-8 right-8 z-40 flex flex-col gap-4">
           {role === 'ADMIN' && (
             <button 
@@ -241,6 +241,20 @@ export default function LostItems() {
             <MdAdd size={32} />
           </button>
         </div>
+      )}
+
+      {/* ITEM DETAILS MODAL */}
+      {detailItem && (
+        <ItemDetailModal item={detailItem} onClose={() => setDetailItem(null)}>
+          {role === 'ADMIN' && (
+            <button
+              onClick={() => { setActionItem(detailItem); setDetailItem(null); }}
+              className="w-full py-3 bg-[#AF0000] text-white font-bold rounded-2xl hover:bg-[#8A0000] transition-colors"
+            >
+              MANAGE
+            </button>
+          )}
+        </ItemDetailModal>
       )}
 
       {/* ACTION MODAL: To Be Claimed vs Remove */}
