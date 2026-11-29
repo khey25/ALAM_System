@@ -4,7 +4,7 @@ from rest_framework.permissions import BasePermission, IsAuthenticated, IsAuthen
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from .models import LostItem, SupportTicket, ActivityLog
-from .serializers import LostItemSerializer, SupportTicketSerializer, ActivityLogSerializer
+from .serializers import LostItemSerializer, LostItemReportSerializer, SupportTicketSerializer, ActivityLogSerializer
 
 
 class IsAdminRole(BasePermission):
@@ -20,6 +20,13 @@ class IsAdminRole(BasePermission):
 class LostItemList(generics.ListCreateAPIView):
     serializer_class = LostItemSerializer
     permission_classes = [IsAuthenticatedOrReadOnly]
+
+    def get_serializer_class(self):
+        user = self.request.user
+        is_admin = user.is_authenticated and user.role == 'ADMIN'
+        if self.request.method == 'POST' and not is_admin:
+            return LostItemReportSerializer
+        return LostItemSerializer
 
     def get_queryset(self):
         queryset = LostItem.objects.all().order_by('-date_logged')
