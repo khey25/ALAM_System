@@ -10,6 +10,7 @@ import Support from './pages/Support';
 import Reports from './pages/Reports';
 import Account from './pages/Account';
 import History from './pages/History';
+import Logs from './pages/Logs';
 
 const AUTH_ROLES = ['ADMIN', 'STUDENT', 'STAFF'];
 const ADMIN_ONLY = ['ADMIN'];
@@ -71,8 +72,16 @@ function App() {
         <Route
           path="/history"
           element={
-            <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+            <ProtectedRoute allowedRoles={AUTH_ROLES}>
               <History />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/logs"
+          element={
+            <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+              <Logs />
             </ProtectedRoute>
           }
         />

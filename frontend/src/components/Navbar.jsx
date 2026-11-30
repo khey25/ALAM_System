@@ -95,9 +95,9 @@ export default function Navbar() {
                 <MdOutlineFactCheck size={22} />
                 <span>REPORTS</span>
               </Link>
-              <Link to="/history" className="flex items-center space-x-4 px-4 py-3 rounded-lg hover:bg-white/10 transition-colors text-lg tracking-wider font-bold text-yellow-300">
+              <Link to="/logs" className="flex items-center space-x-4 px-4 py-3 rounded-lg hover:bg-white/10 transition-colors text-lg tracking-wider font-bold text-yellow-300">
                 <MdHistory size={22} />
-                <span>HISTORY</span>
+                <span>LOGS</span>
               </Link>
             </div>
           )}

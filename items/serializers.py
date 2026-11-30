@@ -111,3 +111,13 @@ class ActivityLogSerializer(serializers.ModelSerializer):
         model = ActivityLog
         fields = '__all__'
         read_only_fields = ['id', 'user', 'action_type', 'description', 'timestamp']
+
+class SystemLogSerializer(serializers.ModelSerializer):
+    """Admin Logs page: adds who did it (email + role). Read-only."""
+    user_email = serializers.CharField(source='user.email', read_only=True)
+    user_role = serializers.CharField(source='user.role', read_only=True)
+
+    class Meta:
+        model = ActivityLog
+        fields = ['id', 'user_email', 'user_role', 'action_type', 'description', 'timestamp']
+        read_only_fields = fields

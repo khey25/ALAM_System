@@ -232,7 +232,15 @@ def support_message(request):
             recipient_list=[settings.EMAIL_HOST_USER],
             fail_silently=False,
         )
+
+        ActivityLog.objects.create(
+            user=request.user,
+            action_type='SEND_SUPPORT',
+            description=f"Sent a support message to the IT team regarding: '{subject}'."
+        )
+
         return Response({"message": "Email sent successfully"}, status=200)
+    
     except Exception as e:
         print("\n=== EMAIL ERROR (SUPPORT) ===")
         print(e)

@@ -4,8 +4,8 @@ from rest_framework.permissions import BasePermission, IsAuthenticated, IsAuthen
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from .models import LostItem, SupportTicket, ActivityLog
-from .serializers import LostItemSerializer, LostItemReportSerializer, SupportTicketSerializer, ActivityLogSerializer
-
+from .serializers import LostItemSerializer, LostItemReportSerializer, SupportTicketSerializer, ActivityLogSerializer, SystemLogSerializer
+from django.db.models import Q
 
 class IsAdminRole(BasePermission):
     """Strictly allows access only to authenticated ADMIN users."""
@@ -82,12 +82,38 @@ class LostItemDetail(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = LostItemSerializer
     permission_classes = [IsAuthenticated, IsAdminRole]
 
+    def perform_update(self, serializer):
+        old_status = serializer.instance.status
+        item = serializer.save()
+        if item.status == old_status:
+            return
+
+        status_labels = dict(LostItem.STATUS_CHOICES)
+        if item.status == 'CLAIMED':
+            action_type = 'CLAIM_ITEM'
+            claimer = item.claimed_by_name or 'unrecorded claimer'
+            description = f"Processed a claim for '{item.item_name}' (claimed by {claimer})."
+        elif old_status == 'LOST_REPORTED' and item.status in ('AVAILABLE_CSA', 'AVAILABLE_MAIN'):
+            action_type = 'APPROVE_REPORT'
+            description = f"Approved a lost item report: '{item.item_name}' ({status_labels[item.status]})."
+        else:
+            action_type = 'UPDATE_STATUS'
+            description = (
+                f"Changed the status of '{item.item_name}' from "
+                f"'{status_labels.get(old_status, old_status)}' to '{status_labels.get(item.status, item.status)}'."
+            )
+
+        ActivityLog.objects.create(user=self.request.user, action_type=action_type, description=description)
+
     def perform_destroy(self, instance):
-        ActivityLog.objects.create(
-            user=self.request.user,
-            action_type='DELETE_ITEM',
-            description=f"Deleted item record: '{instance.item_name}'."
-        )
+        if instance.status == 'LOST_REPORTED':
+            action_type = 'DELETE_REPORT'
+            description = f"Deleted a lost item report: '{instance.item_name}' (submitted by {instance.logged_by.email})."
+        else:
+            action_type = 'DELETE_ITEM'
+            description = f"Deleted item record: '{instance.item_name}'."
+
+        ActivityLog.objects.create(user=self.request.user, action_type=action_type, description=description)
         instance.delete()
 
 
@@ -135,10 +161,42 @@ class SupportTicketListCreate(generics.ListCreateAPIView):
 
 
 class ActivityLogList(generics.ListAPIView):
+    """Personal Account History: every logged-in user sees only their own activity."""
     serializer_class = ActivityLogSerializer
-    permission_classes = [IsAuthenticated, IsAdminRole]
+    permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        # Strictly ADMIN-only. Change to ActivityLog.objects.all().order_by('-timestamp')
-        # if you want Admins to view every user's activity instead of only their own.
         return ActivityLog.objects.filter(user=self.request.user).order_by('-timestamp')
+
+
+class SystemLogList(APIView):
+    """Admin-only audit log of every user's activity. Read-only: no edit or delete endpoints exist."""
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    MAX_LIMIT = 200
+
+    def get(self, request):
+        queryset = ActivityLog.objects.select_related('user').order_by('-timestamp')
+
+        search = (request.query_params.get('search') or '').strip()
+        if search:
+            queryset = queryset.filter(Q(user__email__icontains=search) | Q(description__icontains=search))
+
+        action = (request.query_params.get('action') or '').strip()
+        if action:
+            queryset = queryset.filter(action_type=action)
+
+        role = (request.query_params.get('role') or '').strip()
+        if role:
+            queryset = queryset.filter(user__role=role)
+
+        try:
+            limit = min(max(int(request.query_params.get('limit', self.MAX_LIMIT)), 1), self.MAX_LIMIT)
+            offset = max(int(request.query_params.get('offset', 0)), 0)
+        except ValueError:
+            limit, offset = self.MAX_LIMIT, 0
+
+        page = list(queryset[offset:offset + limit + 1])
+        return Response({
+            'results': SystemLogSerializer(page[:limit], many=True).data,
+            'has_more': len(page) > limit,
+        })

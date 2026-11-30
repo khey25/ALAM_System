@@ -2,6 +2,9 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { MdArrowBack, MdHistory } from 'react-icons/md';
+import ActionBadge from '../components/ActionBadge';
+
+
 
 export default function History() {
   const navigate = useNavigate();
@@ -95,9 +98,7 @@ export default function History() {
                   {/* Card */}
                   <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-2xl shadow border border-gray-100 bg-white hover:shadow-lg transition-shadow">
                     <div className="flex items-center justify-between mb-2">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold border tracking-wide uppercase ${getBadgeStyle(log.action_type)}`}>
-                        {getFriendlyActionName(log.action_type)}
-                      </span>
+                      <ActionBadge actionType={log.action_type} />
                       <time className="text-xs font-medium text-gray-400">{formatTimestamp(log.timestamp)}</time>
                     </div>
                     <p className="text-sm text-gray-700 mt-2 font-medium leading-relaxed">{log.description}</p>
