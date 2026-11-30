@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { MdAdd, MdArrowBack, MdDeleteOutline } from 'react-icons/md';
 import ItemDetailModal from '../components/ItemDetailModal';
+import ItemSearchBar, { matchesSearch } from '../components/ItemSearchBar';
+
 
 export default function FoundItems() {
   const navigate = useNavigate();
@@ -16,6 +18,9 @@ export default function FoundItems() {
   // Bulk Delete States
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [search, setSearch] = useState('');
+  const [sortOrder, setSortOrder] = useState('newest');
+  const [officeFilter, setOfficeFilter] = useState('ALL');
 
   const [studentForm, setStudentForm] = useState({ name: '', itemLost: '', lastSeen: '', dateLost: '', timeLost: '' });
   const [adminForm, setAdminForm] = useState({ name: '', itemFound: '', locationFound: '', currentOffice: '', dateFound: '', timeFound: '' });
@@ -40,6 +45,35 @@ export default function FoundItems() {
   const formatDate = (dateString) => {
     if (!dateString) return 'N/A';
     return new Date(dateString).toLocaleDateString('en-GB'); 
+  };
+
+  // --- SEARCH, OFFICE FILTER & SORT (by claim date) ---
+  const visibleItems = useMemo(() => {
+    const officeName = { CSA: 'CSA Office', MAIN: 'Main Security Office' };
+    const claimTimestamp = (item) =>
+      item.claimed_date
+        ? new Date(`${item.claimed_date}T${item.claimed_time || '00:00'}`).getTime()
+        : null;
+
+    const filtered = items.filter((item) =>
+      matchesSearch(item, search) &&
+      (officeFilter === 'ALL' || item.claimed_location === officeName[officeFilter])
+    );
+
+    return filtered.sort((a, b) => {
+      const ta = claimTimestamp(a);
+      const tb = claimTimestamp(b);
+      if (ta === null && tb === null) return new Date(b.date_logged) - new Date(a.date_logged);
+      if (ta === null) return 1;   // items without a claim date always go last
+      if (tb === null) return -1;
+      return sortOrder === 'newest' ? tb - ta : ta - tb;
+    });
+  }, [items, search, sortOrder, officeFilter]);
+
+  const clearFilters = () => {
+    setSearch('');
+    setSortOrder('newest');
+    setOfficeFilter('ALL');
   };
 
     // --- CARD CLICK LOGIC ---
@@ -134,6 +168,16 @@ export default function FoundItems() {
       <div className="absolute inset-0 bg-black/20 backdrop-blur-[2px]"></div>
 
       <div className="relative z-10 w-full min-h-screen flex flex-col justify-center pt-24 pb-24 px-4 sm:px-8">
+
+        {/* Search & Filters (hidden while selecting items to delete) */}
+        {!loading && !isSelectionMode && items.length > 0 && (
+          <ItemSearchBar
+            search={search} onSearchChange={setSearch}
+            sortOrder={sortOrder} onSortChange={setSortOrder}
+            office={officeFilter} onOfficeChange={setOfficeFilter}
+            resultCount={visibleItems.length}
+          />
+        )}
         
         {/* Bulk Delete Toolbar */}
         {isSelectionMode && (
@@ -156,12 +200,23 @@ export default function FoundItems() {
           <div className="w-full max-w-7xl mx-auto">
             {items.length === 0 ? (
               <div className="text-center text-white text-lg py-6 px-12 font-medium bg-black/60 mx-auto rounded-2xl backdrop-blur-md w-fit shadow-2xl border border-white/10">
-                No items have been retrieved yet.
+                No FOUND items are currently reported.
               </div>
+            ) : visibleItems.length === 0 ? (
+              <div className="text-center text-white text-lg py-6 px-12 font-medium bg-black/60 mx-auto rounded-2xl backdrop-blur-md w-fit shadow-2xl border border-white/10">
+                <p>No items match your search.</p>
+                <button
+                  onClick={clearFilters}
+                  className="mt-4 px-6 py-2 bg-[#AF0000] text-white font-bold text-xs rounded-full hover:bg-[#8A0000] transition-colors tracking-wider"
+                >
+                  CLEAR FILTERS
+                </button>
+              </div>
+              
             ) : (
               // THE FIX: Changed from flex overflow-x-auto to responsive Grid
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {items.map((item) => (
+                {visibleItems.map((item) => (
                   <div 
                     key={item.id} 
                     onClick={() => handleCardClick(item)}
