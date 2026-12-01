@@ -1,11 +1,25 @@
 from rest_framework import generics, status
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import BasePermission, IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import LostItem, SupportTicket, ActivityLog
-from .serializers import LostItemSerializer, LostItemReportSerializer, SupportTicketSerializer, ActivityLogSerializer, SystemLogSerializer
+from .models import LostItem, SupportTicket, ActivityLog, Notice
+from .serializers import (
+    LostItemSerializer, LostItemReportSerializer, SupportTicketSerializer, ActivityLogSerializer,
+    SystemLogSerializer, MyReportSerializer, NoticeSerializer,
+)
+from .maintenance import run_maintenance, notify
+from django.db import transaction
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+
+
+def _get_reason(request):
+    """Deletion reason sent by the admin (JSON body, or ?reason= as a fallback)."""
+    reason = request.data.get('reason') if hasattr(request.data, 'get') else None
+    reason = reason or request.query_params.get('reason') or ''
+    return str(reason).strip()
 
 class IsAdminRole(BasePermission):
     """Strictly allows access only to authenticated ADMIN users."""
@@ -29,14 +43,26 @@ class LostItemList(generics.ListCreateAPIView):
         return LostItemSerializer
 
     def get_queryset(self):
-        queryset = LostItem.objects.all().order_by('-date_logged')
+        run_maintenance()  # rate limited: does real work at most once every few minutes
+        queryset = LostItem.objects.select_related('logged_by').order_by('-date_logged')
         is_admin = self.request.user.is_authenticated and self.request.user.role == 'ADMIN'
+
+        archived_view = self.request.query_params.get('archived', None)
+        if archived_view == 'true':
+            if not is_admin:
+                raise PermissionDenied("Only admins can view the archive.")
+            return queryset.filter(is_archived=True).order_by('-archived_at')
+
+        # Everything below this point never includes archived items.
+        queryset = queryset.filter(is_archived=False)
 
         reports_view = self.request.query_params.get('reports', None)
         if reports_view == 'true':
             if not is_admin:
                 raise PermissionDenied("Only admins can view submitted reports.")
-            return queryset.exclude(logged_by__role='ADMIN')
+            # The Reports page is a queue of PENDING reports only; once approved
+            # (or claimed) an item lives on the Lost / Found page instead.
+            return queryset.filter(status='LOST_REPORTED').exclude(logged_by__role='ADMIN')
 
         public_view = self.request.query_params.get('public', None)
         if public_view == 'true':
@@ -84,6 +110,15 @@ class LostItemDetail(generics.RetrieveUpdateDestroyAPIView):
 
     def perform_update(self, serializer):
         old_status = serializer.instance.status
+        new_status = serializer.validated_data.get('status', old_status)
+
+        if serializer.instance.is_archived:
+            raise ValidationError("Archived items are view-only. Restore the item to the Lost page first.")
+        # A pending report must be approved (Found at CSA / Main) before it can be claimed,
+        # because a claim needs the claimer's details recorded through the claim form.
+        if old_status == 'LOST_REPORTED' and new_status == 'CLAIMED':
+            raise ValidationError("A pending report cannot be claimed directly. Approve it first, then process the claim from the Lost page.")
+
         item = serializer.save()
         if item.status == old_status:
             return
@@ -93,9 +128,13 @@ class LostItemDetail(generics.RetrieveUpdateDestroyAPIView):
             action_type = 'CLAIM_ITEM'
             claimer = item.claimed_by_name or 'unrecorded claimer'
             description = f"Processed a claim for '{item.item_name}' (claimed by {claimer})."
+            if item.is_from_report:
+                notify(item.logged_by, 'CLAIMED', f"Your item '{item.item_name}' has been claimed. Open the card to see the claim details.")
         elif old_status == 'LOST_REPORTED' and item.status in ('AVAILABLE_CSA', 'AVAILABLE_MAIN'):
             action_type = 'APPROVE_REPORT'
             description = f"Approved a lost item report: '{item.item_name}' ({status_labels[item.status]})."
+            if item.is_from_report:
+                notify(item.logged_by, 'APPROVED', f"Your report for '{item.item_name}' was approved. The item is now available at: {status_labels[item.status]}.")
         else:
             action_type = 'UPDATE_STATUS'
             description = (
@@ -106,15 +145,75 @@ class LostItemDetail(generics.RetrieveUpdateDestroyAPIView):
         ActivityLog.objects.create(user=self.request.user, action_type=action_type, description=description)
 
     def perform_destroy(self, instance):
+        # Items that started as a student's report need a typed reason, which the student sees.
+        # Walk-in items (logged by an admin) have no account to notify, so no reason is needed.
+        reason = _get_reason(self.request)
+        if instance.is_from_report and not reason:
+            raise ValidationError({'reason': 'A reason is required when deleting an item that came from a student report.'})
+
         if instance.status == 'LOST_REPORTED':
             action_type = 'DELETE_REPORT'
             description = f"Deleted a lost item report: '{instance.item_name}' (submitted by {instance.logged_by.email})."
+            notice = f"Your report for '{instance.item_name}' was removed by an administrator. Reason: {reason}"
         else:
             action_type = 'DELETE_ITEM'
             description = f"Deleted item record: '{instance.item_name}'."
+            notice = f"Your item '{instance.item_name}' was removed from the system by an administrator. Reason: {reason}"
+        if reason:
+            description += f" Reason: {reason}"
 
-        ActivityLog.objects.create(user=self.request.user, action_type=action_type, description=description)
-        instance.delete()
+        with transaction.atomic():
+            ActivityLog.objects.create(user=self.request.user, action_type=action_type, description=description)
+            if instance.is_from_report:
+                notify(instance.logged_by, 'REMOVED', notice)
+            instance.delete()
+
+
+class ReturnToReports(APIView):
+    """Undo an approval: send a student's item back to the pending Reports queue."""
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request, pk):
+        with transaction.atomic():
+            item = get_object_or_404(LostItem.objects.select_for_update().select_related('logged_by'), pk=pk)
+            if not item.is_from_report:
+                raise ValidationError("Only items that came from a student report can be returned to Reports.")
+            if item.is_archived or item.status not in ('AVAILABLE_CSA', 'AVAILABLE_MAIN'):
+                raise ValidationError("Only approved, unclaimed items can be returned to Reports.")
+
+            item.status = 'LOST_REPORTED'  # save() restarts the 30-day countdown
+            item.save()
+            ActivityLog.objects.create(
+                user=request.user, action_type='RETURN_REPORT',
+                description=f"Returned an approved item to the Reports queue: '{item.item_name}'.",
+            )
+            notify(item.logged_by, 'RETURNED', f"Your report for '{item.item_name}' was returned for review. It is pending again.")
+        return Response({"message": "Item returned to Reports."}, status=status.HTTP_200_OK)
+
+
+class RestoreArchivedItem(APIView):
+    """Move an unclaimed archived item back to its Lost page with a fresh 30 days."""
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request, pk):
+        with transaction.atomic():
+            item = get_object_or_404(LostItem.objects.select_for_update().select_related('logged_by'), pk=pk)
+            if not item.is_archived:
+                raise ValidationError("This item is not archived.")
+            if item.status == 'CLAIMED':
+                raise ValidationError("Claimed items are final and cannot be restored.")
+
+            item.is_archived = False
+            item.archived_at = None
+            item.page_entered_at = timezone.now()
+            item.save()
+            ActivityLog.objects.create(
+                user=request.user, action_type='RESTORE_ITEM',
+                description=f"Restored an archived item to the Lost page: '{item.item_name}'.",
+            )
+            if item.is_from_report:
+                notify(item.logged_by, 'RESTORED', f"Your item '{item.item_name}' was restored and is available again.")
+        return Response({"message": "Item restored."}, status=status.HTTP_200_OK)
 
 
 class BulkDeleteLostItems(APIView):
@@ -125,17 +224,28 @@ class BulkDeleteLostItems(APIView):
         if not item_ids:
             return Response({"error": "No items provided"}, status=status.HTTP_400_BAD_REQUEST)
 
-        items_to_delete = LostItem.objects.filter(id__in=item_ids)
-        deleted_count = items_to_delete.count()
+        items_to_delete = list(LostItem.objects.select_related('logged_by').filter(id__in=item_ids))
+        deleted_count = len(items_to_delete)
+        report_items = [i for i in items_to_delete if i.is_from_report]
 
-        if deleted_count > 0:
-            ActivityLog.objects.create(
-                user=request.user,
-                action_type='BULK_DELETE',
-                description=f"Permanently removed {deleted_count} items from the system."
+        # One reason covers the whole selection, required only if it includes report-based items.
+        reason = _get_reason(request)
+        if report_items and not reason:
+            return Response(
+                {"error": "A reason is required because the selection includes items from student reports.",
+                 "requires_reason": True},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        items_to_delete.delete()
+        with transaction.atomic():
+            if deleted_count > 0:
+                description = f"Permanently removed {deleted_count} items from the system."
+                if reason:
+                    description += f" Reason: {reason}"
+                ActivityLog.objects.create(user=request.user, action_type='BULK_DELETE', description=description)
+            for item in report_items:
+                notify(item.logged_by, 'REMOVED', f"Your item '{item.item_name}' was removed from the system by an administrator. Reason: {reason}")
+            LostItem.objects.filter(id__in=[i.id for i in items_to_delete]).delete()
         return Response({"message": "Items deleted successfully"}, status=status.HTTP_200_OK)
 
 
@@ -186,7 +296,9 @@ class SystemLogList(APIView):
             queryset = queryset.filter(action_type=action)
 
         role = (request.query_params.get('role') or '').strip()
-        if role:
+        if role == 'SYSTEM':
+            queryset = queryset.filter(user__isnull=True)  # automatic actions
+        elif role:
             queryset = queryset.filter(user__role=role)
 
         try:
@@ -200,3 +312,58 @@ class SystemLogList(APIView):
             'results': SystemLogSerializer(page[:limit], many=True).data,
             'has_more': len(page) > limit,
         })
+
+
+class IsMemberRole(BasePermission):
+    """Students and staff only (admins log their own items directly; guests have no account)."""
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and request.user.role in ('STUDENT', 'STAFF'))
+
+
+class MyReportList(generics.ListAPIView):
+    """My Reports: the signed-in student's own items that are not archived yet."""
+    serializer_class = MyReportSerializer
+    permission_classes = [IsAuthenticated, IsMemberRole]
+
+    def get_queryset(self):
+        run_maintenance()
+        return LostItem.objects.filter(logged_by=self.request.user, is_archived=False).order_by('-date_logged')
+
+
+class MyReportCancel(APIView):
+    """A student may cancel (delete) their own report only while it is still pending."""
+    permission_classes = [IsAuthenticated, IsMemberRole]
+
+    def delete(self, request, pk):
+        with transaction.atomic():
+            # Lock the row so an admin approving at the same moment cannot race with the cancel.
+            item = get_object_or_404(LostItem.objects.select_for_update(), pk=pk, logged_by=request.user)
+            if item.status != 'LOST_REPORTED' or item.is_archived:
+                raise PermissionDenied("This report can no longer be cancelled because an admin already processed it.")
+            ActivityLog.objects.create(
+                user=request.user, action_type='CANCEL_REPORT',
+                description=f"Cancelled their own lost item report: '{item.item_name}'.",
+            )
+            item.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class NoticeList(generics.ListAPIView):
+    """The signed-in user's notices that they have not closed yet."""
+    serializer_class = NoticeSerializer
+    permission_classes = [IsAuthenticated, IsMemberRole]
+
+    def get_queryset(self):
+        run_maintenance()
+        return Notice.objects.filter(user=self.request.user, is_dismissed=False)
+
+
+class NoticeDismiss(APIView):
+    """Closing a notice is saved on the server so it stays closed on every device."""
+    permission_classes = [IsAuthenticated, IsMemberRole]
+
+    def post(self, request, pk):
+        notice = get_object_or_404(Notice, pk=pk, user=request.user)
+        notice.is_dismissed = True
+        notice.save(update_fields=['is_dismissed'])
+        return Response(status=status.HTTP_204_NO_CONTENT)

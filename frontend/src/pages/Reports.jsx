@@ -1,12 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { MdDeleteOutline, MdAdd, MdArrowBack } from 'react-icons/md';
+import DeleteReasonModal from '../components/DeleteReasonModal';
 
 export default function Reports() {
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  // Shown for a few seconds after approving so a mistaken approval can be undone right away.
+  const [undoInfo, setUndoInfo] = useState(null);
+  const undoTimer = useRef(null);
 
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState({
@@ -51,23 +58,48 @@ export default function Reports() {
     return new Date(dateString).toLocaleDateString('en-GB');
   };
 
-  const handleStatusChange = async (id, newStatus) => {
+  const errorText = (error, fallback) =>
+    error.response?.data?.detail || error.response?.data?.error || error.response?.data?.reason || fallback;
+
+  // The only action on this page is approving: the report becomes a Found card on the Lost page
+  // and leaves this list. Claims are processed later from the Lost page (they need claimer details).
+  const handleStatusChange = async (item, newStatus) => {
     try {
-      await api.patch(`items/${id}/`, { status: newStatus });
-      fetchItems(); 
+      await api.patch(`items/${item.id}/`, { status: newStatus });
+      clearTimeout(undoTimer.current);
+      setUndoInfo({ id: item.id, name: item.item_name });
+      undoTimer.current = setTimeout(() => setUndoInfo(null), 10000);
+      fetchItems();
     } catch (error) {
-      alert("Failed to update status.");
+      alert(errorText(error, "Failed to approve the report."));
     }
   };
 
-  const handleDelete = async (id) => {
-    if (window.confirm("Are you sure you want to delete this report? This cannot be undone.")) {
-      try {
-        await api.delete(`items/${id}/`);
-        fetchItems(); 
-      } catch (error) {
-        alert("Failed to delete the report.");
-      }
+  const handleUndo = async () => {
+    if (!undoInfo) return;
+    try {
+      await api.post(`items/${undoInfo.id}/return-to-reports/`);
+      clearTimeout(undoTimer.current);
+      setUndoInfo(null);
+      fetchItems();
+    } catch (error) {
+      alert(errorText(error, "Could not undo the approval."));
+    }
+  };
+
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
+
+  // Every report on this page came from a student, so a reason is always required.
+  const confirmDelete = async (reason) => {
+    setDeleting(true);
+    try {
+      await api.delete(`items/${deleteTarget.id}/`, { data: { reason } });
+      setDeleteTarget(null);
+      fetchItems();
+    } catch (error) {
+      alert(errorText(error, "Failed to delete the report."));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -107,7 +139,7 @@ export default function Reports() {
         <div className="flex justify-between items-end mb-8">
           <div>
             <h1 className="text-4xl font-extrabold text-white tracking-tight">Admin Reports</h1>
-            <p className="text-gray-300 mt-2 font-light">Manage, update, and resolve all campus lost and found tickets.</p>
+            <p className="text-gray-300 mt-2 font-light">Pending student reports. Approve a report to publish it on the Lost page.</p>
           </div>
         </div>
 
@@ -115,7 +147,7 @@ export default function Reports() {
           {loading ? (
             <div className="p-10 text-center text-gray-500 font-medium">Loading reports...</div>
           ) : items.length === 0 ? (
-            <div className="p-10 text-center text-gray-500 font-medium">No reports have been filed yet.</div>
+            <div className="p-10 text-center text-gray-500 font-medium">No pending reports right now.</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -152,22 +184,17 @@ export default function Reports() {
                       <td className="p-5">
                         <select 
                           value={item.status}
-                          onChange={(e) => handleStatusChange(item.id, e.target.value)}
-                          className={`text-xs font-bold px-3 py-1.5 rounded-full border outline-none cursor-pointer transition-colors ${
-                            item.status === 'LOST_REPORTED' ? 'bg-red-100 text-red-800 border-red-200' :
-                            item.status === 'CLAIMED' ? 'bg-green-100 text-green-800 border-green-200' :
-                            'bg-yellow-100 text-yellow-800 border-yellow-200'
-                          }`}
+                          onChange={(e) => handleStatusChange(item, e.target.value)}
+                          className="text-xs font-bold px-3 py-1.5 rounded-full border outline-none cursor-pointer transition-colors bg-red-100 text-red-800 border-red-200"
                         >
-                          <option value="LOST_REPORTED">Missing Report (Private)</option>
+                          <option value="LOST_REPORTED" disabled>Missing Report (Private)</option>
                           <option value="AVAILABLE_CSA">Found (At CSA)</option>
                           <option value="AVAILABLE_MAIN">Found (At Main Security)</option>
-                          <option value="CLAIMED">Claimed / Resolved</option>
                         </select>
                       </td>
                       <td className="p-5 text-right space-x-2">
                         <button 
-                          onClick={() => handleDelete(item.id)}
+                          onClick={() => setDeleteTarget(item)}
                           className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                           title="Delete Ticket"
                         >
@@ -182,6 +209,24 @@ export default function Reports() {
           )}
         </div>
       </div>
+
+      {deleteTarget && (
+        <DeleteReasonModal
+          title="Delete this report?"
+          message={`"${deleteTarget.item_name}" will be removed for good. This cannot be undone.`}
+          requireReason
+          busy={deleting}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={confirmDelete}
+        />
+      )}
+
+      {undoInfo && (
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white rounded-2xl shadow-2xl px-5 py-3 flex items-center gap-4">
+          <span className="text-sm">Approved "{undoInfo.name}" and moved it to the Lost page.</span>
+          <button onClick={handleUndo} className="text-sm font-bold text-yellow-300 hover:text-yellow-200">UNDO</button>
+        </div>
+      )}
 
       {/* Floating Action Button (+) for Admins */}
       {!showModal && (

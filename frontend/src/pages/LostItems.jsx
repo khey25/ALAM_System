@@ -4,6 +4,7 @@ import api from '../api';
 import { MdAdd, MdArrowBack, MdDeleteOutline } from 'react-icons/md';
 import ItemDetailModal from '../components/ItemDetailModal';
 import ItemSearchBar, { matchesSearch } from '../components/ItemSearchBar';
+import DeleteReasonModal from '../components/DeleteReasonModal';
 
 
 export default function LostItems() {
@@ -18,6 +19,11 @@ export default function LostItems() {
   const [actionItem, setActionItem] = useState(null); 
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [detailItem, setDetailItem] = useState(null);
+
+  // Delete dialogs (a reason is required when the item came from a student report)
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showBulkDialog, setShowBulkDialog] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Bulk Delete States
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -85,31 +91,53 @@ export default function LostItems() {
     setDetailItem(item);
   };
 
+  const errorText = (error, fallback) =>
+    error.response?.data?.detail || error.response?.data?.error || error.response?.data?.reason || fallback;
+
   // --- SINGLE DELETE ---
-  const handleSingleDelete = async () => {
+  const confirmSingleDelete = async (reason) => {
     if (!actionItem) return;
-        if (!window.confirm(`Are you sure you want to remove "${actionItem.item_name}"? This cannot be undone.`)) return;
+    setDeleting(true);
     try {
-      await api.delete(`items/${actionItem.id}/`);
+      await api.delete(`items/${actionItem.id}/`, { data: { reason } });
+      setShowDeleteDialog(false);
       setActionItem(null);
       fetchItems();
     } catch (error) {
-      alert("Failed to delete item.");
+      alert(errorText(error, "Failed to delete item."));
+    } finally {
+      setDeleting(false);
     }
   };
 
   // --- BULK DELETE ---
-  const handleBulkDelete = async () => {
+  const bulkNeedsReason = items.some((i) => selectedIds.includes(i.id) && i.from_report);
+  const confirmBulkDelete = async (reason) => {
     if (selectedIds.length === 0) return;
-    if (window.confirm(`Are you sure you want to delete ${selectedIds.length} items?`)) {
-      try {
-        await api.post('items/bulk-delete/', { item_ids: selectedIds });
-        setSelectedIds([]);
-        setIsSelectionMode(false);
-        fetchItems();
-      } catch (error) {
-        alert("Failed to delete items.");
-      }
+    setDeleting(true);
+    try {
+      await api.post('items/bulk-delete/', { item_ids: selectedIds, reason });
+      setShowBulkDialog(false);
+      setSelectedIds([]);
+      setIsSelectionMode(false);
+      fetchItems();
+    } catch (error) {
+      alert(errorText(error, "Failed to delete items."));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // --- UNDO APPROVAL (student-report items only) ---
+  const handleReturnToReports = async () => {
+    if (!actionItem) return;
+    if (!window.confirm(`Send "${actionItem.item_name}" back to the Reports page as pending?`)) return;
+    try {
+      await api.post(`items/${actionItem.id}/return-to-reports/`);
+      setActionItem(null);
+      fetchItems();
+    } catch (error) {
+      alert(errorText(error, "Could not return the item to Reports."));
     }
   };
 
@@ -201,7 +229,7 @@ export default function LostItems() {
           <div className="absolute top-24 left-0 right-0 flex justify-center z-20 fade-in px-4">
             <div className="bg-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-4">
               <span className="font-bold text-gray-700">{selectedIds.length} Selected</span>
-              <button onClick={handleBulkDelete} className="px-4 py-2 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 transition-colors text-sm sm:text-base">
+              <button onClick={() => setShowBulkDialog(true)} className="px-4 py-2 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 transition-colors text-sm sm:text-base">
                 DELETE SELECTED
               </button>
               <button onClick={() => { setIsSelectionMode(false); setSelectedIds([]); }} className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg font-bold hover:bg-gray-300 text-sm sm:text-base">
@@ -310,7 +338,12 @@ export default function LostItems() {
               <button onClick={() => { setShowClaimModal(true); }} className="w-full py-3 bg-green-700 text-white font-bold rounded-2xl hover:bg-green-800 transition-colors">
                 TO BE CLAIMED
               </button>
-              <button onClick={handleSingleDelete} className="w-full py-3 bg-red-600 text-white font-bold rounded-2xl hover:bg-red-700 transition-colors">
+              {actionItem.from_report && (
+                <button onClick={handleReturnToReports} className="w-full py-3 bg-yellow-500 text-black font-bold rounded-2xl hover:bg-yellow-400 transition-colors">
+                  RETURN TO REPORTS
+                </button>
+              )}
+              <button onClick={() => setShowDeleteDialog(true)} className="w-full py-3 bg-red-600 text-white font-bold rounded-2xl hover:bg-red-700 transition-colors">
                 REMOVE
               </button>
               <button onClick={() => setActionItem(null)} className="w-full py-3 bg-gray-200 text-gray-800 font-bold rounded-2xl hover:bg-gray-300 transition-colors mt-2">
@@ -319,6 +352,28 @@ export default function LostItems() {
             </div>
           </div>
         </div>
+      )}
+
+      {showDeleteDialog && actionItem && (
+        <DeleteReasonModal
+          title="Remove this item?"
+          message={`"${actionItem.item_name}" will be removed for good. This cannot be undone.`}
+          requireReason={!!actionItem.from_report}
+          busy={deleting}
+          onCancel={() => setShowDeleteDialog(false)}
+          onConfirm={confirmSingleDelete}
+        />
+      )}
+
+      {showBulkDialog && (
+        <DeleteReasonModal
+          title={`Delete ${selectedIds.length} items?`}
+          message="The selected items will be removed for good. This cannot be undone."
+          requireReason={bulkNeedsReason}
+          busy={deleting}
+          onCancel={() => setShowBulkDialog(false)}
+          onConfirm={confirmBulkDelete}
+        />
       )}
 
       {/* CLAIM RECEIPT MODAL */}
