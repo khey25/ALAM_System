@@ -1,5 +1,6 @@
 from django.db import models
 from django.conf import settings
+from django.utils import timezone
 
 class LostItem(models.Model):
     STATUS_CHOICES = (
@@ -37,6 +38,29 @@ class LostItem(models.Model):
     claimed_time = models.TimeField(blank=True, null=True)
     claimed_location = models.CharField(max_length=255, blank=True, null=True)
 
+    # --- NEW: 30-DAY COUNTDOWN + ARCHIVE ---
+    # The exact moment the item landed on its current page (Reports, Lost, or Found).
+    # Set automatically by save(); the 30-day countdown is measured from this moment.
+    page_entered_at = models.DateTimeField(blank=True, null=True)
+    is_archived = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(blank=True, null=True)
+
+    @property
+    def is_from_report(self):
+        """True when a student/staff account submitted this item (not an admin walk-in)."""
+        return self.logged_by.role != 'ADMIN'
+
+    def save(self, *args, **kwargs):
+        # Restart the countdown whenever the item is created or moves to a different page.
+        now = timezone.now()
+        if self.pk is None or self.page_entered_at is None:
+            self.page_entered_at = now
+        else:
+            previous = LostItem.objects.filter(pk=self.pk).values_list('status', flat=True).first()
+            if previous is not None and previous != self.status:
+                self.page_entered_at = now
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"[{self.get_status_display()}] {self.item_name}"
 
@@ -52,10 +76,27 @@ class SupportTicket(models.Model):
         return f"[{status}] {self.subject} - {self.submitted_by.email}"
 
 class ActivityLog(models.Model):
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    # user is empty for automatic actions done by the system itself (shown as "System").
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
     action_type = models.CharField(max_length=50) # e.g., 'ADDED_ITEM', 'DELETED_ITEM'
     description = models.TextField() # e.g., 'Deleted a Lost Item: Black Hydro Flask'
     timestamp = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return f"[{self.action_type}] {self.user.email} - {self.timestamp.strftime('%Y-%m-%d %H:%M')}"
+        who = self.user.email if self.user else 'System'
+        return f"[{self.action_type}] {who} - {self.timestamp.strftime('%Y-%m-%d %H:%M')}"
+
+
+class Notice(models.Model):
+    """A short message shown above the student's My Reports cards until they close it."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notices')
+    notice_type = models.CharField(max_length=30)  # e.g. 'APPROVED', 'CLAIMED', 'ARCHIVED'
+    message = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_dismissed = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"[{self.notice_type}] {self.user.email}"

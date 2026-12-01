@@ -1,5 +1,7 @@
 from rest_framework import serializers
-from .models import LostItem, SupportTicket, ActivityLog
+from datetime import timedelta
+from .models import LostItem, SupportTicket, ActivityLog, Notice
+from .maintenance import RETENTION_DAYS
 import re
 
 
@@ -53,11 +55,13 @@ class LostItemSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source='get_category_display', read_only=True)
     found_date = serializers.SerializerMethodField()
     found_time = serializers.SerializerMethodField()
+    # Admin-only (not in the public/member allowlists): True if a student/staff account submitted it.
+    from_report = serializers.BooleanField(source='is_from_report', read_only=True)
 
     class Meta:
         model = LostItem
         fields = '__all__'
-        read_only_fields = ['id', 'date_logged', 'logged_by']
+        read_only_fields = ['id', 'date_logged', 'logged_by', 'page_entered_at', 'is_archived', 'archived_at']
 
     def _get_viewer_role(self):
         request = self.context.get('request')
@@ -97,6 +101,39 @@ class LostItemReportSerializer(LostItemSerializer):
         )
         read_only_fields = ('id', 'status', 'date_logged')
 
+class MyReportSerializer(serializers.ModelSerializer):
+    """What a student sees about their OWN report: full details, claimer email masked."""
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    category_display = serializers.CharField(source='get_category_display', read_only=True)
+    expires_at = serializers.SerializerMethodField()
+
+    class Meta:
+        model = LostItem
+        fields = (
+            'id', 'item_name', 'description', 'category', 'category_display', 'location_found',
+            'status', 'status_display', 'date_logged', 'page_entered_at', 'expires_at',
+            'claimed_by_name', 'claimed_by_email', 'claimed_date', 'claimed_time', 'claimed_location',
+        )
+        read_only_fields = fields
+
+    def get_expires_at(self, obj):
+        # When the 30-day countdown ends (auto-delete if pending, archive if listed/claimed).
+        return obj.page_entered_at + timedelta(days=RETENTION_DAYS) if obj.page_entered_at else None
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if data.get('claimed_by_email'):
+            data['claimed_by_email'] = mask_email(data['claimed_by_email'])
+        return data
+
+
+class NoticeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Notice
+        fields = ('id', 'notice_type', 'message', 'created_at')
+        read_only_fields = fields
+
+
 class SupportTicketSerializer(serializers.ModelSerializer):
     submitted_by_email = serializers.StringRelatedField(source='submitted_by', read_only=True)
 
@@ -114,10 +151,17 @@ class ActivityLogSerializer(serializers.ModelSerializer):
 
 class SystemLogSerializer(serializers.ModelSerializer):
     """Admin Logs page: adds who did it (email + role). Read-only."""
-    user_email = serializers.CharField(source='user.email', read_only=True)
-    user_role = serializers.CharField(source='user.role', read_only=True)
+    user_email = serializers.SerializerMethodField()
+    user_role = serializers.SerializerMethodField()
 
     class Meta:
         model = ActivityLog
         fields = ['id', 'user_email', 'user_role', 'action_type', 'description', 'timestamp']
         read_only_fields = fields
+
+    # Automatic actions have no user: they are shown as "System".
+    def get_user_email(self, obj):
+        return obj.user.email if obj.user else 'System'
+
+    def get_user_role(self, obj):
+        return obj.user.role if obj.user else 'SYSTEM'

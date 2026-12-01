@@ -8,6 +8,14 @@ urlpatterns = [
     # The Admin specific item view (e.g., http://127.0.0.1:8000/api/items/3/)
     path('<int:pk>/', views.LostItemDetail.as_view(), name='item-detail'),
 
+    path('<int:pk>/return-to-reports/', views.ReturnToReports.as_view(), name='item-return-to-reports'),
+    path('<int:pk>/restore/', views.RestoreArchivedItem.as_view(), name='item-restore'),
+
+    path('my-reports/', views.MyReportList.as_view(), name='my-reports'),
+    path('my-reports/<int:pk>/', views.MyReportCancel.as_view(), name='my-report-cancel'),
+    path('notices/', views.NoticeList.as_view(), name='notice-list'),
+    path('notices/<int:pk>/dismiss/', views.NoticeDismiss.as_view(), name='notice-dismiss'),
+
     path('bulk-delete/', views.BulkDeleteLostItems.as_view(), name='item-bulk-delete'),
 
     path('support/', views.SupportTicketListCreate.as_view(), name='support-list'),

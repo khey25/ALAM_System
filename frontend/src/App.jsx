@@ -11,9 +11,12 @@ import Reports from './pages/Reports';
 import Account from './pages/Account';
 import History from './pages/History';
 import Logs from './pages/Logs';
+import MyReports from './pages/MyReports';
+import Archived from './pages/Archived';
 
 const AUTH_ROLES = ['ADMIN', 'STUDENT', 'STAFF'];
 const ADMIN_ONLY = ['ADMIN'];
+const MEMBER_ROLES = ['STUDENT', 'STAFF'];
 
 function App() {
   return (
@@ -60,7 +63,24 @@ function App() {
           }
         />
 
+        <Route
+          path="/my-reports"
+          element={
+            <ProtectedRoute allowedRoles={MEMBER_ROLES}>
+              <MyReports />
+            </ProtectedRoute>
+          }
+        />
+
         {/* Strictly Admin-Only Routes */}
+        <Route
+          path="/archived"
+          element={
+            <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+              <Archived />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/reports"
           element={

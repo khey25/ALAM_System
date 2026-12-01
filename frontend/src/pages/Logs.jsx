@@ -5,7 +5,7 @@ import { MdSearch } from 'react-icons/md';
 import ActionBadge, { ACTION_LABELS } from '../components/ActionBadge';
 
 const PAGE_SIZE = 200;
-const ROLE_LABELS = { ADMIN: 'Admin', STUDENT: 'Student', STAFF: 'Staff', GUEST: 'Guest' };
+const ROLE_LABELS = { ADMIN: 'Admin', STUDENT: 'Student', STAFF: 'Staff', GUEST: 'Guest', SYSTEM: 'System' };
 
 const formatDate = (value) => new Date(value).toLocaleDateString('en-GB');
 const formatTime = (value) => new Date(value).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -122,6 +122,7 @@ export default function Logs() {
               <option value="ADMIN">Admin</option>
               <option value="STUDENT">Student</option>
               <option value="STAFF">Staff</option>
+              <option value="SYSTEM">System (automatic)</option>
             </select>
           </div>
 

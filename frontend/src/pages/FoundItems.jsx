@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { MdAdd, MdArrowBack, MdDeleteOutline } from 'react-icons/md';
 import ItemDetailModal from '../components/ItemDetailModal';
+import DeleteReasonModal from '../components/DeleteReasonModal';
 import ItemSearchBar, { matchesSearch } from '../components/ItemSearchBar';
 
 
@@ -12,6 +13,9 @@ export default function FoundItems() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [detailItem, setDetailItem] = useState(null);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showBulkDialog, setShowBulkDialog] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const role = localStorage.getItem('role'); 
 
@@ -90,30 +94,39 @@ export default function FoundItems() {
   };
 
   // --- SINGLE DELETE (Admin) ---
-  const handleSingleDelete = async () => {
+  const errorText = (error, fallback) =>
+    error.response?.data?.detail || error.response?.data?.error || error.response?.data?.reason || fallback;
+
+  const confirmSingleDelete = async (reason) => {
     if (!detailItem) return;
-    if (!window.confirm(`Are you sure you want to remove "${detailItem.item_name}"? This cannot be undone.`)) return;
+    setDeleting(true);
     try {
-      await api.delete(`items/${detailItem.id}/`);
+      await api.delete(`items/${detailItem.id}/`, { data: { reason } });
+      setShowDeleteDialog(false);
       setDetailItem(null);
       fetchItems();
     } catch (error) {
-      alert("Failed to remove item.");
+      alert(errorText(error, "Failed to remove item."));
+    } finally {
+      setDeleting(false);
     }
   };
 
   // --- BULK DELETE ---
-  const handleBulkDelete = async () => {
+  const bulkNeedsReason = items.some((i) => selectedIds.includes(i.id) && i.from_report);
+  const confirmBulkDelete = async (reason) => {
     if (selectedIds.length === 0) return;
-    if (window.confirm(`Are you sure you want to permanently delete these ${selectedIds.length} claimed items?`)) {
-      try {
-        await api.post('items/bulk-delete/', { item_ids: selectedIds });
-        setSelectedIds([]);
-        setIsSelectionMode(false);
-        fetchItems();
-      } catch (error) {
-        alert("Failed to delete items.");
-      }
+    setDeleting(true);
+    try {
+      await api.post('items/bulk-delete/', { item_ids: selectedIds, reason });
+      setShowBulkDialog(false);
+      setSelectedIds([]);
+      setIsSelectionMode(false);
+      fetchItems();
+    } catch (error) {
+      alert(errorText(error, "Failed to delete items."));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -184,7 +197,7 @@ export default function FoundItems() {
           <div className="absolute top-24 left-0 right-0 flex justify-center z-20 fade-in px-4">
             <div className="bg-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-4">
               <span className="font-bold text-gray-700">{selectedIds.length} Selected</span>
-              <button onClick={handleBulkDelete} className="px-4 py-2 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 transition-colors text-sm sm:text-base">
+              <button onClick={() => setShowBulkDialog(true)} className="px-4 py-2 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 transition-colors text-sm sm:text-base">
                 DELETE SELECTED
               </button>
               <button onClick={() => { setIsSelectionMode(false); setSelectedIds([]); }} className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg font-bold hover:bg-gray-300 text-sm sm:text-base">
@@ -263,12 +276,34 @@ export default function FoundItems() {
         </div>
       )}
 
+      {showDeleteDialog && detailItem && (
+        <DeleteReasonModal
+          title="Remove this item?"
+          message={`"${detailItem.item_name}" will be removed for good. This cannot be undone.`}
+          requireReason={!!detailItem.from_report}
+          busy={deleting}
+          onCancel={() => setShowDeleteDialog(false)}
+          onConfirm={confirmSingleDelete}
+        />
+      )}
+
+      {showBulkDialog && (
+        <DeleteReasonModal
+          title={`Delete ${selectedIds.length} items?`}
+          message="The selected claimed items will be removed for good. This cannot be undone."
+          requireReason={bulkNeedsReason}
+          busy={deleting}
+          onCancel={() => setShowBulkDialog(false)}
+          onConfirm={confirmBulkDelete}
+        />
+      )}
+
       {/* ITEM DETAILS MODAL */}
       {detailItem && (
         <ItemDetailModal item={detailItem} onClose={() => setDetailItem(null)}>
           {role === 'ADMIN' && (
             <button
-              onClick={handleSingleDelete}
+              onClick={() => setShowDeleteDialog(true)}
               className="w-full py-3 bg-red-600 text-white font-bold rounded-2xl hover:bg-red-700 transition-colors"
             >
               REMOVE

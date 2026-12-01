@@ -16,6 +16,9 @@ export default function Account() {
     contact_number: ''
   });
 
+  // Number of unclosed notices, shown as a dot on the My Reports button
+  const [noticeCount, setNoticeCount] = useState(0);
+
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) return navigate('/');
@@ -25,6 +28,12 @@ export default function Account() {
         const response = await api.get('users/profile/');
         setUserData(response.data);
         setStatus(prev => ({ ...prev, loading: false }));
+        if (response.data.role === 'STUDENT' || response.data.role === 'STAFF') {
+          try {
+            const notices = await api.get('items/notices/');
+            setNoticeCount(notices.data.length);
+          } catch { /* the dot is optional; ignore failures */ }
+        }
       } catch (error) {
         setStatus(prev => ({ ...prev, loading: false, error: 'Failed to load profile.' }));
       }
@@ -148,12 +157,27 @@ export default function Account() {
                   {status.saving ? 'SAVING...' : 'SAVE CHANGES'}
                 </button>
               ) : (
-                <button
-                  onClick={() => navigate('/history')}
-                  className="px-10 py-3 bg-[#AF0000] text-white font-bold text-xs rounded-full shadow-md hover:bg-[#8A0000] transition-colors tracking-wider w-[80%]"
-                >
-                  ACCOUNT HISTORY
-                </button>
+                <div className="flex flex-col items-center gap-3 w-full">
+                  {userData.role !== 'ADMIN' && (
+                    <button
+                      onClick={() => navigate('/my-reports')}
+                      className="relative px-10 py-3 bg-[#AF0000] text-white font-bold text-xs rounded-full shadow-md hover:bg-[#8A0000] transition-colors tracking-wider w-[80%]"
+                    >
+                      MY REPORTS
+                      {noticeCount > 0 && (
+                        <span className="absolute -top-1 -right-1 min-w-[1.25rem] h-5 px-1 bg-yellow-300 text-black text-[10px] font-black rounded-full border-2 border-white flex items-center justify-center">
+                          {noticeCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => navigate('/history')}
+                    className="px-10 py-3 bg-[#AF0000] text-white font-bold text-xs rounded-full shadow-md hover:bg-[#8A0000] transition-colors tracking-wider w-[80%]"
+                  >
+                    ACCOUNT HISTORY
+                  </button>
+                </div>
               )}
             </div>
             </div>
