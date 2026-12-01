@@ -9,10 +9,13 @@ from .serializers import (
     SystemLogSerializer, MyReportSerializer, NoticeSerializer,
 )
 from .maintenance import run_maintenance, notify
+from . import exports as export_files
 from django.db import transaction
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 
 
 def _get_reason(request):
@@ -279,27 +282,64 @@ class ActivityLogList(generics.ListAPIView):
         return ActivityLog.objects.filter(user=self.request.user).order_by('-timestamp')
 
 
+def _filtered_system_logs(params):
+    """
+    The admin Logs page filters, shared by the list and the export.
+    Returns (queryset newest first, the date range, a list of (label, value) for the filters used).
+    Dates are whole days in Philippine time (settings.TIME_ZONE); both ends are included.
+    """
+    queryset = ActivityLog.objects.select_related('user').order_by('-timestamp')
+    used = []
+
+    def read_date(key, label):
+        raw = (params.get(key) or '').strip()
+        if not raw:
+            return None
+        try:
+            value = parse_date(raw)
+        except ValueError:
+            value = None
+        if value is None:
+            raise ValidationError({key: f'{label} must be a date in YYYY-MM-DD format.'})
+        return value
+
+    date_from = read_date('date_from', 'From date')
+    date_to = read_date('date_to', 'To date')
+    if date_from and date_to and date_from > date_to:
+        raise ValidationError({'date_from': 'The From date must be on or before the To date.'})
+    if date_from:
+        queryset = queryset.filter(timestamp__date__gte=date_from)
+    if date_to:
+        queryset = queryset.filter(timestamp__date__lte=date_to)
+
+    search = (params.get('search') or '').strip()
+    if search:
+        queryset = queryset.filter(Q(user__email__icontains=search) | Q(description__icontains=search))
+        used.append(('Search', f'"{search}"'))
+
+    action = (params.get('action') or '').strip()
+    if action:
+        queryset = queryset.filter(action_type=action)
+        used.append(('Action', export_files.action_label(action)))
+
+    role = (params.get('role') or '').strip()
+    if role == 'SYSTEM':
+        queryset = queryset.filter(user__isnull=True)  # automatic actions
+        used.append(('User', 'System (automatic)'))
+    elif role:
+        queryset = queryset.filter(user__role=role)
+        used.append(('User', export_files.role_label(role)))
+
+    return queryset, date_from, date_to, used
+
+
 class SystemLogList(APIView):
     """Admin-only audit log of every user's activity. Read-only: no edit or delete endpoints exist."""
     permission_classes = [IsAuthenticated, IsAdminRole]
     MAX_LIMIT = 200
 
     def get(self, request):
-        queryset = ActivityLog.objects.select_related('user').order_by('-timestamp')
-
-        search = (request.query_params.get('search') or '').strip()
-        if search:
-            queryset = queryset.filter(Q(user__email__icontains=search) | Q(description__icontains=search))
-
-        action = (request.query_params.get('action') or '').strip()
-        if action:
-            queryset = queryset.filter(action_type=action)
-
-        role = (request.query_params.get('role') or '').strip()
-        if role == 'SYSTEM':
-            queryset = queryset.filter(user__isnull=True)  # automatic actions
-        elif role:
-            queryset = queryset.filter(user__role=role)
+        queryset, _, _, _ = _filtered_system_logs(request.query_params)
 
         try:
             limit = min(max(int(request.query_params.get('limit', self.MAX_LIMIT)), 1), self.MAX_LIMIT)
@@ -312,6 +352,80 @@ class SystemLogList(APIView):
             'results': SystemLogSerializer(page[:limit], many=True).data,
             'has_more': len(page) > limit,
         })
+
+
+class SystemLogExport(APIView):
+    """
+    Admin-only download of the audit log as Excel or PDF.
+    Uses the same filters as the Logs page and exports the most recent 500, 1000 or 2000 matches.
+    Every export is itself recorded in the audit log.
+    """
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    ALLOWED_LIMITS = (500, 1000, 2000)
+    FILE_TYPES = {
+        'xlsx': ('Excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+        'pdf': ('PDF', 'application/pdf'),
+    }
+
+    def get(self, request):
+        # Note: the query parameter is "file_type", because DRF reserves "format".
+        file_type = (request.query_params.get('file_type') or '').strip().lower()
+        if file_type not in self.FILE_TYPES:
+            raise ValidationError({'file_type': 'Choose "xlsx" or "pdf".'})
+        try:
+            limit = int(request.query_params.get('limit', 500))
+        except ValueError:
+            limit = 0
+        if limit not in self.ALLOWED_LIMITS:
+            raise ValidationError({'limit': 'Choose 500, 1000 or 2000 entries.'})
+
+        queryset, date_from, date_to, used = _filtered_system_logs(request.query_params)
+        matching = queryset.count()
+        if matching == 0:
+            raise ValidationError({'error': 'No log entries match these filters, so there is nothing to export.'})
+
+        rows = [
+            {
+                'email': log.user.email if log.user else 'System',
+                'role': log.user.role if log.user else 'SYSTEM',
+                'action_type': log.action_type,
+                'description': log.description,
+                'local_dt': timezone.localtime(log.timestamp).replace(tzinfo=None),
+            }
+            for log in queryset[:limit]
+        ]
+        meta = {
+            'date_from': date_from,
+            'date_to': date_to,
+            'filters': used,
+            'generated_by': request.user.email,
+            'generated_at': timezone.localtime(timezone.now()).replace(tzinfo=None),
+            'exported': len(rows),
+            'matching': matching,
+            'limit': limit,
+        }
+
+        label, content_type = self.FILE_TYPES[file_type]
+        if file_type == 'xlsx':
+            content = export_files.build_xlsx(rows, meta)
+        else:
+            content = export_files.build_pdf(rows, meta)
+        filename = export_files.build_filename(meta, file_type)
+
+        # Recorded after the file is built, so it appears in later exports, not in this one.
+        scope = export_files.date_range_text(meta)
+        if used:
+            scope += '; ' + export_files.filters_text(meta)
+        ActivityLog.objects.create(
+            user=request.user,
+            action_type='EXPORT_LOGS',
+            description=f"Exported {len(rows)} audit log entries as {label} ({scope}).",
+        )
+
+        response = HttpResponse(content, content_type=content_type)
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['Cache-Control'] = 'no-store'
+        return response
 
 
 class IsMemberRole(BasePermission):

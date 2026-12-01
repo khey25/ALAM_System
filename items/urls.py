@@ -23,4 +23,5 @@ urlpatterns = [
     path('activity-history/', views.ActivityLogList.as_view(), name='activity-history'),
 
     path('logs/', views.SystemLogList.as_view(), name='system-logs'),
+    path('logs/export/', views.SystemLogExport.as_view(), name='system-logs-export'),
 ]
