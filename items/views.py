@@ -7,6 +7,7 @@ from .models import LostItem, SupportTicket, ActivityLog, Notice
 from .serializers import (
     LostItemSerializer, LostItemReportSerializer, SupportTicketSerializer, ActivityLogSerializer,
     SystemLogSerializer, MyReportSerializer, NoticeSerializer,
+    DESCRIPTION_MAX_LENGTH, DESCRIPTION_REQUIRED_MESSAGE,
 )
 from .maintenance import run_maintenance, notify
 from . import exports as export_files
@@ -122,8 +123,17 @@ class LostItemDetail(generics.RetrieveUpdateDestroyAPIView):
         if old_status == 'LOST_REPORTED' and new_status == 'CLAIMED':
             raise ValidationError("A pending report cannot be claimed directly. Approve it first, then process the claim from the Lost page.")
 
+        old_item_description = serializer.instance.item_description
         item = serializer.save()
+        description_changed = item.item_description != old_item_description
+
         if item.status == old_status:
+            if description_changed:
+                ActivityLog.objects.create(
+                    user=self.request.user, action_type='EDIT_DESCRIPTION',
+                    description=f"Edited the description of '{item.item_name}' from "
+                                f"'{old_item_description or 'none'}' to '{item.item_description}'.",
+                )
             return
 
         status_labels = dict(LostItem.STATUS_CHOICES)
@@ -136,8 +146,16 @@ class LostItemDetail(generics.RetrieveUpdateDestroyAPIView):
         elif old_status == 'LOST_REPORTED' and item.status in ('AVAILABLE_CSA', 'AVAILABLE_MAIN'):
             action_type = 'APPROVE_REPORT'
             description = f"Approved a lost item report: '{item.item_name}' ({status_labels[item.status]})."
+            message = f"Your report for '{item.item_name}' was approved. The item is now available at: {status_labels[item.status]}."
+            if description_changed:
+                # The admin adjusted the student's description while approving.
+                description += (
+                    f" Updated the description from '{old_item_description or 'none'}' "
+                    f"to '{item.item_description}'."
+                )
+                message += f" An admin updated the description to: '{item.item_description}'."
             if item.is_from_report:
-                notify(item.logged_by, 'APPROVED', f"Your report for '{item.item_name}' was approved. The item is now available at: {status_labels[item.status]}.")
+                notify(item.logged_by, 'APPROVED', message)
         else:
             action_type = 'UPDATE_STATUS'
             description = (
@@ -444,9 +462,37 @@ class MyReportList(generics.ListAPIView):
         return LostItem.objects.filter(logged_by=self.request.user, is_archived=False).order_by('-date_logged')
 
 
-class MyReportCancel(APIView):
-    """A student may cancel (delete) their own report only while it is still pending."""
+class MyReportDetail(APIView):
+    """
+    A student's own report, while it is still pending:
+      PATCH  -> edit its Description
+      DELETE -> cancel (delete) it
+    Once an admin approves it, it is locked.
+    """
     permission_classes = [IsAuthenticated, IsMemberRole]
+
+    def patch(self, request, pk):
+        new_text = str(request.data.get('item_description') or '').strip()
+        if not new_text:
+            raise ValidationError({'item_description': DESCRIPTION_REQUIRED_MESSAGE})
+        if len(new_text) > DESCRIPTION_MAX_LENGTH:
+            raise ValidationError({'item_description': f'Keep the description under {DESCRIPTION_MAX_LENGTH} characters.'})
+
+        with transaction.atomic():
+            # Lock the row so an admin approving at the same moment cannot race with the edit.
+            item = get_object_or_404(LostItem.objects.select_for_update(), pk=pk, logged_by=request.user)
+            if item.status != 'LOST_REPORTED' or item.is_archived:
+                raise PermissionDenied("This report can no longer be edited because an admin already processed it.")
+            if new_text != item.item_description:
+                old_text = item.item_description
+                item.item_description = new_text
+                item.save(update_fields=['item_description'])  # status unchanged: countdown keeps running
+                ActivityLog.objects.create(
+                    user=request.user, action_type='EDIT_REPORT',
+                    description=f"Edited the description of their report '{item.item_name}' from "
+                                f"'{old_text or 'none'}' to '{new_text}'.",
+                )
+        return Response(MyReportSerializer(item).data, status=status.HTTP_200_OK)
 
     def delete(self, request, pk):
         with transaction.atomic():

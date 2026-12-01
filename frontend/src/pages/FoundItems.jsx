@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { MdAdd, MdArrowBack, MdDeleteOutline } from 'react-icons/md';
+import DescriptionField from '../components/DescriptionField';
 import ItemDetailModal from '../components/ItemDetailModal';
 import DeleteReasonModal from '../components/DeleteReasonModal';
 import ItemSearchBar, { matchesSearch } from '../components/ItemSearchBar';
@@ -26,8 +27,8 @@ export default function FoundItems() {
   const [sortOrder, setSortOrder] = useState('newest');
   const [officeFilter, setOfficeFilter] = useState('ALL');
 
-  const [studentForm, setStudentForm] = useState({ name: '', itemLost: '', lastSeen: '', dateLost: '', timeLost: '' });
-  const [adminForm, setAdminForm] = useState({ name: '', itemFound: '', locationFound: '', currentOffice: '', dateFound: '', timeFound: '' });
+  const [studentForm, setStudentForm] = useState({ name: '', itemLost: '', itemDescription: '', lastSeen: '', dateLost: '', timeLost: '' });
+  const [adminForm, setAdminForm] = useState({ name: '', itemFound: '', itemDescription: '', locationFound: '', currentOffice: '', dateFound: '', timeFound: '' });
 
   const fetchItems = async () => {
     try {
@@ -135,6 +136,7 @@ export default function FoundItems() {
     const compiledDescription = `Reported by: ${studentForm.name} | Date Lost: ${studentForm.dateLost} | Time: ${studentForm.timeLost}`;
     const payload = {
       item_name: studentForm.itemLost,
+      item_description: studentForm.itemDescription.trim(),
       location_found: studentForm.lastSeen,
       description: compiledDescription,
       category: 'OTHER',
@@ -144,7 +146,7 @@ export default function FoundItems() {
     try {
       await api.post('items/', payload);
       setShowModal(false);
-      setStudentForm({ name: '', itemLost: '', lastSeen: '', dateLost: '', timeLost: '' });
+      setStudentForm({ name: '', itemLost: '', itemDescription: '', lastSeen: '', dateLost: '', timeLost: '' });
       alert("Report submitted successfully! Admins will review it.");
       fetchItems(); 
     } catch (error) {
@@ -159,6 +161,7 @@ export default function FoundItems() {
     
     const payload = {
       item_name: adminForm.itemFound,
+      item_description: adminForm.itemDescription.trim(),
       location_found: adminForm.locationFound,
       description: compiledDescription,
       category: 'OTHER',
@@ -168,7 +171,7 @@ export default function FoundItems() {
     try {
       await api.post('items/', payload);
       setShowModal(false);
-      setAdminForm({ name: '', itemFound: '', locationFound: '', currentOffice: '', dateFound: '', timeFound: '' });
+      setAdminForm({ name: '', itemFound: '', itemDescription: '', locationFound: '', currentOffice: '', dateFound: '', timeFound: '' });
       alert("Item added successfully. It is now visible on the Lost page.");
       fetchItems(); 
     } catch (error) {
@@ -331,6 +334,7 @@ export default function FoundItems() {
                   <label className="block text-sm text-gray-900 mb-1">Item Found</label>
                   <input type="text" required value={adminForm.itemFound} onChange={(e) => setAdminForm({...adminForm, itemFound: e.target.value})} className="w-full border border-black rounded px-3 py-2 outline-none focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] transition-colors" />
                 </div>
+                <DescriptionField value={adminForm.itemDescription} onChange={(v) => setAdminForm({...adminForm, itemDescription: v})} id="admin-item-description" />
                 <div>
                   <label className="block text-sm text-gray-900 mb-1">Where did you find it?</label>
                   <input type="text" required value={adminForm.locationFound} onChange={(e) => setAdminForm({...adminForm, locationFound: e.target.value})} className="w-full border border-black rounded px-3 py-2 outline-none focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] transition-colors" />
@@ -365,6 +369,7 @@ export default function FoundItems() {
                   <label className="block text-sm text-gray-900 mb-1">Item Lost</label>
                   <input type="text" required value={studentForm.itemLost} onChange={(e) => setStudentForm({...studentForm, itemLost: e.target.value})} className="w-full border border-black rounded px-3 py-2 outline-none focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] transition-colors" />
                 </div>
+                <DescriptionField value={studentForm.itemDescription} onChange={(v) => setStudentForm({...studentForm, itemDescription: v})} id="student-item-description" />
                 <div>
                   <label className="block text-sm text-gray-900 mb-1">Item last seen (Give more details)</label>
                   <input type="text" required value={studentForm.lastSeen} onChange={(e) => setStudentForm({...studentForm, lastSeen: e.target.value})} className="w-full border border-black rounded px-3 py-2 outline-none focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] transition-colors" />

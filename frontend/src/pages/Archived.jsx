@@ -127,7 +127,12 @@ export default function Archived() {
                         <td className="p-5">
                           <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggle(item.id)} aria-label={`Select ${item.item_name}`} />
                         </td>
-                        <td className="p-5 font-medium text-gray-900">{item.item_name}</td>
+                        <td className="p-5 font-medium text-gray-900">
+                          {item.item_name}
+                          <p className={`text-xs font-normal mt-1 max-w-xs whitespace-pre-wrap break-words ${item.item_description ? 'text-gray-500' : 'text-gray-400 italic'}`}>
+                            {item.item_description || 'No description provided'}
+                          </p>
+                        </td>
                         <td className="p-5 text-gray-700">{item.location_found}</td>
                         <td className="p-5">
                           {claimed ? (

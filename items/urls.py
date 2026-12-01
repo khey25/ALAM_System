@@ -12,7 +12,7 @@ urlpatterns = [
     path('<int:pk>/restore/', views.RestoreArchivedItem.as_view(), name='item-restore'),
 
     path('my-reports/', views.MyReportList.as_view(), name='my-reports'),
-    path('my-reports/<int:pk>/', views.MyReportCancel.as_view(), name='my-report-cancel'),
+    path('my-reports/<int:pk>/', views.MyReportDetail.as_view(), name='my-report-detail'),
     path('notices/', views.NoticeList.as_view(), name='notice-list'),
     path('notices/<int:pk>/dismiss/', views.NoticeDismiss.as_view(), name='notice-dismiss'),
 

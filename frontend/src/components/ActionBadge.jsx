@@ -18,6 +18,8 @@ export const ACTION_LABELS = {
   ACTIVATE_ACCOUNT: 'Account Activated',
   RESET_PASSWORD: 'Password Reset',
   EXPORT_LOGS: 'Export Logs',
+  EDIT_REPORT: 'Edit Report',
+  EDIT_DESCRIPTION: 'Edit Description',
 };
 
 const ACTION_STYLES = {
@@ -40,6 +42,8 @@ const ACTION_STYLES = {
   ACTIVATE_ACCOUNT: 'bg-gray-100 text-gray-800 border-gray-200',
   RESET_PASSWORD: 'bg-gray-100 text-gray-800 border-gray-200',
   EXPORT_LOGS: 'bg-blue-100 text-blue-800 border-blue-200',
+  EDIT_REPORT: 'bg-amber-100 text-amber-800 border-amber-200',
+  EDIT_DESCRIPTION: 'bg-amber-100 text-amber-800 border-amber-200',
 };
 
 export default function ActionBadge({ actionType }) {

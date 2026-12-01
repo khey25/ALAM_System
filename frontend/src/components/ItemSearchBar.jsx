@@ -5,7 +5,7 @@ import { MdSearch, MdClose } from 'react-icons/md';
 export const matchesSearch = (item, query) => {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [item.item_name, item.location_found].some((value) => (value || '').toLowerCase().includes(q));
+  return [item.item_name, item.location_found, item.item_description].some((value) => (value || '').toLowerCase().includes(q));
 };
 
 const PHONE_QUERY = '(max-width: 639px)'; // matches Tailwind's "below sm"

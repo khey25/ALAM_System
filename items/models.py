@@ -19,7 +19,12 @@ class LostItem(models.Model):
     )
 
     item_name = models.CharField(max_length=100)
+    # Admin-only record line built by the forms ("Surrendered by: ... | Holding Office: ... | Date: ... | Time: ...").
+    # The found date/time is read from it, so it is NOT the user-facing description.
     description = models.TextField(help_text="Color, brand, identifying marks, etc.")
+    # What the item looks like, written by the student or admin. Shown to logged-in users
+    # and used for matching reports with found items. Required on new items (see serializers).
+    item_description = models.CharField(max_length=500, blank=True, default='')
     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='OTHER')
     location_found = models.CharField(max_length=255, help_text="Where on the LPU campus was this found or lost?")
     

@@ -39,6 +39,8 @@ ACTION_LABELS = {
     'ACTIVATE_ACCOUNT': 'Account Activated',
     'RESET_PASSWORD': 'Password Reset',
     'EXPORT_LOGS': 'Export Logs',
+    'EDIT_REPORT': 'Edit Report',
+    'EDIT_DESCRIPTION': 'Edit Description',
 }
 ROLE_LABELS = {'ADMIN': 'Admin', 'STUDENT': 'Student', 'STAFF': 'Staff', 'GUEST': 'Guest', 'SYSTEM': 'System'}
 

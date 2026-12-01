@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
-import { MdArrowBack, MdClose } from 'react-icons/md';
+import { MdArrowBack, MdClose, MdEdit } from 'react-icons/md';
+import DescriptionField from '../components/DescriptionField';
 
 const BG = "url('https://github.com/khey25/ALAM_System/blob/main/images/alamsystem_bg.jpg?raw=true')";
 
@@ -29,6 +30,8 @@ export default function MyReports() {
   const [reports, setReports] = useState([]);
   const [notices, setNotices] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null); // { id, text } while a description is being edited
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (localStorage.getItem('role') === 'ADMIN') navigate('/lost');
@@ -70,6 +73,26 @@ export default function MyReports() {
     } catch (error) {
       alert(error.response?.data?.detail || 'Could not cancel this report.');
       load();
+    }
+  };
+
+  // Students can change the Description only while the report is still pending.
+  const saveDescription = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await api.patch(`items/my-reports/${editing.id}/`, { item_description: editing.text.trim() });
+      setEditing(null);
+      load();
+    } catch (error) {
+      const data = error.response?.data;
+      alert(data?.item_description?.[0] || data?.detail || 'Could not save the description.');
+      if (error.response?.status === 403) {
+        setEditing(null);
+        load();
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -116,6 +139,43 @@ export default function MyReports() {
                 <div key={report.id} className="bg-white rounded-[1.5rem] p-6 shadow-2xl">
                   <span className={`inline-block px-3 py-1 rounded-full text-xs font-bold border ${info.style}`}>{info.label}</span>
                   <h2 className="text-xl font-bold text-black mt-3 mb-3 break-words">{report.item_name}</h2>
+
+                  <div className="mb-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Description</p>
+                      {isPending && editing?.id !== report.id && (
+                        <button
+                          onClick={() => setEditing({ id: report.id, text: report.item_description || '' })}
+                          className="flex items-center gap-1 text-xs font-bold text-[#AF0000] hover:underline"
+                        >
+                          <MdEdit size={14} /> Edit
+                        </button>
+                      )}
+                    </div>
+                    {editing?.id === report.id ? (
+                      <form onSubmit={saveDescription} className="mt-2 space-y-2">
+                        <DescriptionField
+                          label="Edit description"
+                          value={editing.text}
+                          onChange={(v) => setEditing({ ...editing, text: v })}
+                          id={`edit-description-${report.id}`}
+                          autoFocus
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button type="button" onClick={() => setEditing(null)} disabled={saving} className="px-4 py-1.5 rounded-xl text-xs font-bold text-gray-700 hover:bg-gray-100">
+                            Cancel
+                          </button>
+                          <button type="submit" disabled={saving} className="px-4 py-1.5 rounded-xl text-xs font-bold bg-[#AF0000] text-white hover:bg-[#8A0000] disabled:opacity-50">
+                            {saving ? 'Saving...' : 'Save'}
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <p className={`text-sm mt-1 whitespace-pre-wrap break-words ${report.item_description ? 'text-gray-900' : 'text-gray-400 italic'}`}>
+                        {report.item_description || 'No description provided'}
+                      </p>
+                    )}
+                  </div>
 
                   <Row label="Location" value={report.location_found} />
                   <Row label="Category" value={report.category_display} />

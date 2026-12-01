@@ -95,6 +95,15 @@ export default function ItemDetailModal({ item, onClose, children }) {
           <h2 className="text-2xl font-bold text-black mt-2 break-words">{item.item_name}</h2>
         </div>
 
+        {/* Description: logged-in users only (guests don't receive this field) */}
+        {'item_description' in item && (
+          <Section title="Description">
+            <p className={`text-sm whitespace-pre-wrap break-words ${item.item_description ? 'text-gray-900' : 'text-gray-400 italic'}`}>
+              {item.item_description || 'No description provided'}
+            </p>
+          </Section>
+        )}
+
         {/* Item details: every role */}
         <Section title="Item Details">
           <DetailRow label="Location Found" value={item.location_found} />

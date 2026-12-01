@@ -16,8 +16,11 @@ PUBLIC_ITEM_FIELDS = (
     'found_date', 'found_time',
 )
 
-# Students / Staff: public fields + masked claimer email
-MEMBER_ITEM_FIELDS = PUBLIC_ITEM_FIELDS + ('claimed_by_email',)
+# Students / Staff: public fields + the item's Description + masked claimer email
+MEMBER_ITEM_FIELDS = PUBLIC_ITEM_FIELDS + ('item_description', 'claimed_by_email')
+
+DESCRIPTION_MAX_LENGTH = 500
+DESCRIPTION_REQUIRED_MESSAGE = 'Please describe the item (color, brand, size, condition).'
 
 # Student reports use "Date Lost:", so they never match this pattern.
 FOUND_DATETIME_REGEX = re.compile(r'\|\s*Date:\s*(\d{4}-\d{2}-\d{2})\s*\|\s*Time:\s*(\d{1,2}:\d{2})')
@@ -57,6 +60,10 @@ class LostItemSerializer(serializers.ModelSerializer):
     found_time = serializers.SerializerMethodField()
     # Admin-only (not in the public/member allowlists): True if a student/staff account submitted it.
     from_report = serializers.BooleanField(source='is_from_report', read_only=True)
+    # Required on new items; may be edited later but never cleared. Whitespace is trimmed.
+    item_description = serializers.CharField(
+        max_length=DESCRIPTION_MAX_LENGTH, allow_blank=True, required=False, trim_whitespace=True,
+    )
 
     class Meta:
         model = LostItem
@@ -70,6 +77,13 @@ class LostItemSerializer(serializers.ModelSerializer):
             return None
         return getattr(user, 'role', None)
     
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        creating = self.instance is None
+        if (creating or 'item_description' in attrs) and not attrs.get('item_description'):
+            raise serializers.ValidationError({'item_description': DESCRIPTION_REQUIRED_MESSAGE})
+        return attrs
+
     def get_found_date(self, obj):
         return parse_found_datetime(obj.description)[0]
 
@@ -95,7 +109,7 @@ class LostItemReportSerializer(LostItemSerializer):
 
     class Meta(LostItemSerializer.Meta):
         fields = (
-            'id', 'item_name', 'description', 'location_found', 'category',
+            'id', 'item_name', 'description', 'item_description', 'location_found', 'category',
             'category_display', 'status', 'status_display', 'date_logged',
             'logged_by', 'reporter_email',
         )
@@ -110,7 +124,7 @@ class MyReportSerializer(serializers.ModelSerializer):
     class Meta:
         model = LostItem
         fields = (
-            'id', 'item_name', 'description', 'category', 'category_display', 'location_found',
+            'id', 'item_name', 'description', 'item_description', 'category', 'category_display', 'location_found',
             'status', 'status_display', 'date_logged', 'page_entered_at', 'expires_at',
             'claimed_by_name', 'claimed_by_email', 'claimed_date', 'claimed_time', 'claimed_location',
         )
