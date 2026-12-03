@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
-import { MdSearch, MdFileDownload, MdExpandMore } from 'react-icons/md';
+import { MdSearch, MdFileDownload, MdExpandMore, MdFindInPage } from 'react-icons/md';
 import ActionBadge, { ACTION_LABELS } from '../components/ActionBadge';
+import { TableSkeleton, Spinner } from '../components/LoadingUI';
+import EmptyState from '../components/EmptyState';
 
 const PAGE_SIZE = 200;
 const EXPORT_LIMITS = [500, 1000, 2000];
@@ -160,6 +162,15 @@ export default function Logs() {
     setDateTo('');
   };
 
+  const hasFilters = Boolean(searchInput || actionFilter || roleFilter || dateFrom || dateTo);
+  const clearAllFilters = () => {
+    setSearchInput('');
+    setSearch('');
+    setActionFilter('');
+    setRoleFilter('');
+    clearDates();
+  };
+
   const inputClass = 'px-3 py-2 border border-gray-300 rounded-xl outline-none focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] text-sm bg-white';
   const canExport = !loading && !dateRangeInvalid && logs.length > 0;
 
@@ -278,17 +289,17 @@ export default function Logs() {
                         type="button"
                         onClick={() => handleExport('xlsx')}
                         disabled={Boolean(exporting)}
-                        className="py-2 rounded-xl text-sm font-bold bg-green-700 text-white hover:bg-green-800 transition-colors disabled:opacity-50"
+                        className="inline-flex items-center justify-center gap-2 py-2 rounded-xl text-sm font-bold bg-green-700 text-white hover:bg-green-800 transition-colors disabled:opacity-50"
                       >
-                        {exporting === 'xlsx' ? 'Preparing...' : 'Excel (.xlsx)'}
+                        {exporting === 'xlsx' ? <><Spinner /> Preparing...</> : 'Excel (.xlsx)'}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleExport('pdf')}
                         disabled={Boolean(exporting)}
-                        className="py-2 rounded-xl text-sm font-bold bg-gray-800 text-white hover:bg-gray-900 transition-colors disabled:opacity-50"
+                        className="inline-flex items-center justify-center gap-2 py-2 rounded-xl text-sm font-bold bg-gray-800 text-white hover:bg-gray-900 transition-colors disabled:opacity-50"
                       >
-                        {exporting === 'pdf' ? 'Preparing...' : 'PDF'}
+                        {exporting === 'pdf' ? <><Spinner /> Preparing...</> : 'PDF'}
                       </button>
                     </div>
                   </div>
@@ -305,24 +316,37 @@ export default function Logs() {
           {error && <div className="m-5 p-3 bg-red-100 text-red-800 text-sm rounded-xl text-center font-bold">{error}</div>}
 
           {dateRangeInvalid ? null : loading ? (
-            <div className="p-10 text-center text-gray-500 font-medium">Loading logs...</div>
+            <TableSkeleton rows={8} columns={5} />
           ) : logs.length === 0 ? (
-            <div className="p-10 text-center text-gray-500 font-medium">No activity matches your search.</div>
+            <EmptyState
+              icon={MdFindInPage}
+              title={hasFilters ? 'No matching activity' : 'No activity yet'}
+              message={hasFilters ? 'Try a different search, action, user or date range.' : 'Actions across the ALAM System will be recorded here.'}
+              action={hasFilters && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="px-6 py-2 bg-[#AF0000] text-white font-bold text-xs rounded-full hover:bg-[#8A0000] transition-colors tracking-wider"
+                >
+                  CLEAR FILTERS
+                </button>
+              )}
+            />
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[70vh]">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200 text-sm uppercase tracking-wider text-gray-500 font-bold">
-                    <th className="p-5">Email</th>
-                    <th className="p-5">Date</th>
-                    <th className="p-5">Time</th>
-                    <th className="p-5">User</th>
-                    <th className="p-5">Type / Action</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">Email</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">Date</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">Time</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">User</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">Type / Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200">
                   {logs.map((log) => (
-                    <tr key={log.id} className="hover:bg-gray-50 transition-colors align-top">
+                    <tr key={log.id} className="hover:bg-red-50/60 transition-colors align-top">
                       <td className="p-5 text-sm font-medium text-gray-900 max-w-[220px] truncate" title={log.user_email}>
                         {log.user_email}
                       </td>
@@ -345,9 +369,9 @@ export default function Logs() {
               <button
                 onClick={handleLoadMore}
                 disabled={loadingMore}
-                className="px-10 py-3 bg-[#AF0000] text-white font-bold text-xs rounded-full shadow-md hover:bg-[#8A0000] transition-colors disabled:opacity-50 tracking-wider"
+                className="inline-flex items-center justify-center gap-2 px-10 py-3 bg-[#AF0000] text-white font-bold text-xs rounded-full shadow-md hover:bg-[#8A0000] transition-colors disabled:opacity-50 tracking-wider"
               >
-                {loadingMore ? 'LOADING...' : 'LOAD MORE'}
+                {loadingMore ? <><Spinner /> LOADING...</> : 'LOAD MORE'}
               </button>
             </div>
           )}

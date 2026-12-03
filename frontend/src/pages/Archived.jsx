@@ -1,8 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
-import { MdDeleteOutline, MdRestore } from 'react-icons/md';
+import { MdDeleteOutline, MdRestore, MdArchive } from 'react-icons/md';
 import DeleteReasonModal from '../components/DeleteReasonModal';
+import ConfirmDialog from '../components/ConfirmDialog';
+import EmptyState from '../components/EmptyState';
+import { TableSkeleton } from '../components/LoadingUI';
+import { useToast } from '../components/Toast';
 
 const BG = "url('https://github.com/khey25/ALAM_System/blob/main/images/alamsystem_bg.jpg?raw=true')";
 
@@ -13,11 +17,14 @@ const formatDateTime = (value) => (value ? new Date(value).toLocaleString('en-GB
 
 export default function Archived() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
   const [deleteTargets, setDeleteTargets] = useState(null); // array of items awaiting delete confirmation
   const [deleting, setDeleting] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState(null); // item awaiting restore confirmation
+  const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
     if (localStorage.getItem('role') !== 'ADMIN') navigate('/lost');
@@ -53,26 +60,35 @@ export default function Archived() {
   const allSelected = items.length > 0 && selectedIds.length === items.length;
   const toggleAll = () => setSelectedIds(allSelected ? [] : items.map((i) => i.id));
 
-  const handleRestore = async (item) => {
-    if (!window.confirm(`Restore "${item.item_name}" to the Lost page? It will get a fresh 30 days.`)) return;
+  const handleRestore = (item) => setRestoreTarget(item);
+
+  const confirmRestore = async () => {
+    const item = restoreTarget;
+    setRestoring(true);
     try {
       await api.post(`items/${item.id}/restore/`);
+      setRestoreTarget(null);
+      toast.success(`"${item.item_name}" was restored to the Lost page.`);
       fetchItems();
     } catch (error) {
-      alert(errorText(error, 'Could not restore this item.'));
+      toast.error(errorText(error, 'Could not restore this item.'));
+    } finally {
+      setRestoring(false);
     }
   };
 
   const confirmDelete = async (reason) => {
     setDeleting(true);
+    const count = deleteTargets.length;
     try {
       // The bulk endpoint handles one or many, and asks for the reason only if needed.
       await api.post('items/bulk-delete/', { item_ids: deleteTargets.map((i) => i.id), reason });
       setDeleteTargets(null);
       setSelectedIds([]);
+      toast.success(`${count} archived ${count === 1 ? 'item was' : 'items were'} deleted.`);
       fetchItems();
     } catch (error) {
-      alert(errorText(error, 'Failed to delete.'));
+      toast.error(errorText(error, 'Failed to delete.'));
     } finally {
       setDeleting(false);
     }
@@ -100,30 +116,30 @@ export default function Archived() {
 
         <div className="bg-white rounded-2xl shadow-2xl overflow-hidden">
           {loading ? (
-            <div className="p-10 text-center text-gray-500 font-medium">Loading archive...</div>
+            <TableSkeleton rows={5} columns={6} />
           ) : items.length === 0 ? (
-            <div className="p-10 text-center text-gray-500 font-medium">Nothing has been archived yet.</div>
+            <EmptyState icon={MdArchive} title="The archive is empty" message="Items move here automatically 30 days after landing on the Lost or Found page." />
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[70vh]">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200 text-sm uppercase tracking-wider text-gray-500 font-bold">
-                    <th className="p-5 w-10">
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5 w-10">
                       <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all" />
                     </th>
-                    <th className="p-5">Item</th>
-                    <th className="p-5">Location</th>
-                    <th className="p-5">State</th>
-                    <th className="p-5">Source</th>
-                    <th className="p-5">Archived</th>
-                    <th className="p-5 text-right">Actions</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">Item</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">Location</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">State</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">Source</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5">Archived</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_#e5e7eb] p-5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200">
                   {items.map((item) => {
                     const claimed = item.status === 'CLAIMED';
                     return (
-                      <tr key={item.id} className="hover:bg-gray-50 transition-colors">
+                      <tr key={item.id} className={`transition-colors ${selectedIds.includes(item.id) ? 'bg-red-50' : 'hover:bg-red-50/60'}`}>
                         <td className="p-5">
                           <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggle(item.id)} aria-label={`Select ${item.item_name}`} />
                         </td>
@@ -164,6 +180,18 @@ export default function Archived() {
           )}
         </div>
       </div>
+
+      {restoreTarget && (
+        <ConfirmDialog
+          title="Restore this item?"
+          message={`"${restoreTarget.item_name}" will go back to the Lost page with a fresh 30 days.`}
+          confirmLabel="Restore"
+          tone="success"
+          busy={restoring}
+          onConfirm={confirmRestore}
+          onCancel={() => setRestoreTarget(null)}
+        />
+      )}
 
       {deleteTargets && (
         <DeleteReasonModal

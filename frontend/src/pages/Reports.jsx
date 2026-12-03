@@ -1,12 +1,21 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
-import { MdDeleteOutline, MdAdd, MdArrowBack } from 'react-icons/md';
+import { MdDeleteOutline, MdArrowBack, MdHourglassEmpty, MdLocalOffer, MdCheckCircle, MdArchive, MdInbox } from 'react-icons/md';
 import DeleteReasonModal from '../components/DeleteReasonModal';
 import DescriptionField from '../components/DescriptionField';
+import { TableSkeleton, Spinner } from '../components/LoadingUI';
+import Modal from '../components/Modal';
+import { useToast } from '../components/Toast';
+import StatTile from '../components/StatTile';
+import EmptyState from '../components/EmptyState';
+import FloatingActionButton from '../components/FloatingActionButton';
+
+const UNDO_MS = 10000; // how long the UNDO button stays after approving
 
 export default function Reports() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -21,6 +30,9 @@ export default function Reports() {
   const [approving, setApproving] = useState(false);
 
   const [showModal, setShowModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  // Counts for the tiles at the top: { available, claimed, archived } (pending = the reports list)
+  const [stats, setStats] = useState(null);
   const [formData, setFormData] = useState({
     surrenderedBy: '',
     itemName: '',
@@ -38,19 +50,34 @@ export default function Reports() {
     }
   }, [navigate]);
 
+  // Totals for the dashboard tiles; optional, so failures are ignored
+  const loadStats = async () => {
+    try {
+      const [available, claimed, archived] = await Promise.all([
+        api.get('items/?public=true'),
+        api.get('items/?found=true'),
+        api.get('items/?archived=true'),
+      ]);
+      setStats({ available: available.data.length, claimed: claimed.data.length, archived: archived.data.length });
+    } catch {
+      /* the tiles just keep their last numbers */
+    }
+  };
+
   const fetchItems = async () => {
     try {
       // THE FIX: Asks Django specifically for the inbox, excluding Admin walk-ins
-      const response = await api.get('items/?reports=true'); 
+      const response = await api.get('items/?reports=true');
       setItems(response.data);
       setLoading(false);
+      loadStats();
     } catch (error) {
       if (error.response && error.response.status === 401) {
         localStorage.clear();
         navigate('/');
       } else if (error.response && error.response.status === 403) {
   navigate('/lost');
-    
+
       }
     }
   };
@@ -81,12 +108,12 @@ export default function Reports() {
       await api.patch(`items/${item.id}/`, { status: newStatus, item_description: text.trim() });
       setApproveTarget(null);
       clearTimeout(undoTimer.current);
-      setUndoInfo({ id: item.id, name: item.item_name });
-      undoTimer.current = setTimeout(() => setUndoInfo(null), 10000);
+      setUndoInfo({ id: item.id, name: item.item_name, at: Date.now() });
+      undoTimer.current = setTimeout(() => setUndoInfo(null), UNDO_MS);
       fetchItems();
     } catch (error) {
       const data = error.response?.data;
-      alert(data?.item_description?.[0] || errorText(error, "Failed to approve the report."));
+      toast.error(data?.item_description?.[0] || errorText(error, "Failed to approve the report."));
     } finally {
       setApproving(false);
     }
@@ -97,10 +124,11 @@ export default function Reports() {
     try {
       await api.post(`items/${undoInfo.id}/return-to-reports/`);
       clearTimeout(undoTimer.current);
+      toast.info(`Approval undone. "${undoInfo.name}" is back in the queue.`);
       setUndoInfo(null);
       fetchItems();
     } catch (error) {
-      alert(errorText(error, "Could not undo the approval."));
+      toast.error(errorText(error, "Could not undo the approval."));
     }
   };
 
@@ -109,12 +137,14 @@ export default function Reports() {
   // Every report on this page came from a student, so a reason is always required.
   const confirmDelete = async (reason) => {
     setDeleting(true);
+    const name = deleteTarget.item_name;
     try {
       await api.delete(`items/${deleteTarget.id}/`, { data: { reason } });
       setDeleteTarget(null);
+      toast.success(`Report for "${name}" deleted. The student will see your reason.`);
       fetchItems();
     } catch (error) {
-      alert(errorText(error, "Failed to delete the report."));
+      toast.error(errorText(error, "Failed to delete the report."));
     } finally {
       setDeleting(false);
     }
@@ -122,6 +152,7 @@ export default function Reports() {
 
   const handleAdminSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const compiledDescription = `Surrendered by: ${formData.surrenderedBy} | Holding Office: ${formData.currentOffice} | Date: ${formData.dateFound} | Time: ${formData.timeFound}`;
 
     const correctStatus = formData.currentOffice === 'CSA Office' ? 'AVAILABLE_CSA' : 'AVAILABLE_MAIN';
@@ -131,29 +162,33 @@ export default function Reports() {
       item_description: formData.itemDescription.trim(),
       location_found: formData.locationFound,
       description: compiledDescription,
-      category: 'OTHER', 
+      category: 'OTHER',
       status: correctStatus
     };
 
+    setSubmitting(true);
     try {
       await api.post('items/', payload);
       setShowModal(false);
       setFormData({ surrenderedBy: '', itemName: '', itemDescription: '', locationFound: '', currentOffice: '', dateFound: '', timeFound: '' });
-      fetchItems(); 
+      toast.success(`"${payload.item_name}" was logged and is now on the Lost page.`);
+      fetchItems();
     } catch (error) {
-      alert("Failed to log the item. Please try again.");
+      toast.error(errorText(error, "Failed to log the item. Please try again."));
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <div 
+    <div
       className="min-h-screen bg-fixed bg-cover bg-center relative pb-10"
       style={{ backgroundImage: "url('https://github.com/khey25/ALAM_System/blob/main/images/alamsystem_bg.jpg?raw=true')" }}
     >
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm"></div>
 
       <div className="relative z-10 w-full max-w-7xl mx-auto pt-24 px-6 md:px-12">
-        
+
         <div className="flex justify-between items-end mb-8">
           <div>
             <h1 className="text-4xl font-extrabold text-white tracking-tight">Admin Reports</h1>
@@ -161,11 +196,19 @@ export default function Reports() {
           </div>
         </div>
 
+        {/* Dashboard tiles: numbers count up; tap a tile to open that page */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-8">
+          <StatTile index={0} label="Pending reports" value={loading ? null : items.length} icon={MdHourglassEmpty} tone="amber" hint="Student reports waiting for review (listed below)" />
+          <StatTile index={1} label="Available to claim" value={stats ? stats.available : null} icon={MdLocalOffer} tone="sky" onClick={() => navigate('/lost')} hint="Open the Lost page" />
+          <StatTile index={2} label="Claimed" value={stats ? stats.claimed : null} icon={MdCheckCircle} tone="green" onClick={() => navigate('/found')} hint="Open the Found page" />
+          <StatTile index={3} label="Archived" value={stats ? stats.archived : null} icon={MdArchive} tone="gray" onClick={() => navigate('/archived')} hint="Open the Archive" />
+        </div>
+
         <div className="bg-white rounded-2xl shadow-2xl overflow-hidden">
           {loading ? (
-            <div className="p-10 text-center text-gray-500 font-medium">Loading reports...</div>
+            <TableSkeleton rows={5} columns={5} />
           ) : items.length === 0 ? (
-            <div className="p-10 text-center text-gray-500 font-medium">No pending reports right now.</div>
+            <EmptyState icon={MdInbox} title="All caught up!" message="There are no pending student reports right now. New reports will show up here for review." />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -184,7 +227,7 @@ export default function Reports() {
                       <td className="p-5 font-medium text-gray-900">
                         <div className="flex flex-col items-start gap-1">
                           <span className="text-base">{item.item_name}</span>
-                          
+
                           {/* Cryptographically verified email badge */}
                           {item.reporter_email && (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200 tracking-wide uppercase">
@@ -192,7 +235,7 @@ export default function Reports() {
                             </span>
                           )}
                         </div>
-                        
+
                         <p className={`text-sm font-normal mt-2 max-w-sm whitespace-pre-wrap break-words ${item.item_description ? 'text-gray-700' : 'text-gray-400 italic'}`}>
                           {item.item_description || 'No description provided'}
                         </p>
@@ -203,7 +246,7 @@ export default function Reports() {
                       <td className="p-5 text-gray-700">{item.location_found}</td>
                       <td className="p-5 text-gray-700">{formatDate(item.date_logged)}</td>
                       <td className="p-5">
-                        <select 
+                        <select
                           value={item.status}
                           onChange={(e) => handleStatusChange(item, e.target.value)}
                           className="text-xs font-bold px-3 py-1.5 rounded-full border outline-none cursor-pointer transition-colors bg-red-100 text-red-800 border-red-200"
@@ -214,7 +257,7 @@ export default function Reports() {
                         </select>
                       </td>
                       <td className="p-5 text-right space-x-2">
-                        <button 
+                        <button
                           onClick={() => setDeleteTarget(item)}
                           className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                           title="Delete Ticket"
@@ -243,8 +286,8 @@ export default function Reports() {
       )}
 
       {approveTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <form onSubmit={confirmApprove} className="bg-white w-full max-w-md rounded-[2rem] p-8 shadow-2xl space-y-4">
+        <Modal onClose={() => setApproveTarget(null)} closeDisabled={approving} label="Approve report">
+          <form onSubmit={confirmApprove} className="space-y-4">
             <div>
               <p className="text-sm font-bold text-[#AF0000] uppercase tracking-wide border-b pb-1">Approve Report</p>
               <h2 className="text-xl font-bold text-black mt-3 break-words">{approveTarget.item.item_name}</h2>
@@ -266,39 +309,46 @@ export default function Reports() {
               <button type="button" onClick={() => setApproveTarget(null)} disabled={approving} className="px-5 py-2 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-100">
                 Cancel
               </button>
-              <button type="submit" disabled={approving} className="px-6 py-2 rounded-xl text-sm font-bold bg-[#AF0000] text-white hover:bg-[#8A0000] disabled:opacity-50">
-                {approving ? 'Approving...' : 'Approve'}
+              <button type="submit" disabled={approving} className="inline-flex items-center justify-center gap-2 px-6 py-2 rounded-xl text-sm font-bold bg-[#AF0000] text-white hover:bg-[#8A0000] disabled:opacity-50">
+                {approving ? <><Spinner /> Approving...</> : 'Approve'}
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {undoInfo && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white rounded-2xl shadow-2xl px-5 py-3 flex items-center gap-4">
-          <span className="text-sm">Approved "{undoInfo.name}" and moved it to the Lost page.</span>
-          <button onClick={handleUndo} className="text-sm font-bold text-yellow-300 hover:text-yellow-200">UNDO</button>
+        <div className="fixed bottom-8 z-50 left-4 right-24 sm:right-auto sm:left-1/2 sm:-translate-x-1/2">
+          <div key={undoInfo.at} className="toast-up relative overflow-hidden bg-gray-900 text-white rounded-2xl shadow-2xl px-5 py-3 flex items-center gap-4">
+            <span className="text-sm">Approved "{undoInfo.name}" and moved it to the Lost page.</span>
+            <button onClick={handleUndo} className="shrink-0 text-sm font-bold text-yellow-300 hover:text-yellow-200">UNDO</button>
+            {/* Shrinks to zero as the UNDO window runs out */}
+            <span className="toast-progress absolute left-0 bottom-0 h-1 bg-yellow-300" style={{ animationDuration: `${UNDO_MS}ms` }} />
+          </div>
         </div>
       )}
 
-      {/* Floating Action Button (+) for Admins */}
-      {!showModal && (
-        <button 
-          onClick={() => setShowModal(true)}
-          className="fixed bottom-8 right-8 z-40 p-4 bg-[#AF0000] text-white rounded-full shadow-[0_4px_15px_rgba(0,0,0,0.5)] hover:bg-[#8A0000] hover:scale-110 transition-all flex items-center justify-center"
-          title="Log Walk-In Item"
-        >
-          <MdAdd size={32} />
-        </button>
+      {/* Floating Action Button (+) for Admins: turns into × while the walk-in form is open (larger screens) */}
+      {!approveTarget && !deleteTarget && (
+        <div className={`fixed bottom-8 right-8 ${showModal ? 'z-[55] hidden sm:block' : 'z-40'}`}>
+          <FloatingActionButton
+            label="Log walk-in item"
+            morph
+            open={showModal}
+            disabled={submitting}
+            onClick={() => setShowModal((open) => !open)}
+          />
+        </div>
       )}
 
       {/* ADMIN LOG ITEM MODAL */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 transition-opacity">
-          <div className="bg-white w-full max-w-md rounded-[2rem] p-8 relative shadow-2xl transform transition-all">
-            <button 
+        <Modal onClose={() => setShowModal(false)} closeDisabled={submitting} label="Log office walk-in">
+            <button
               onClick={() => setShowModal(false)}
+              disabled={submitting}
               className="absolute top-6 left-6 text-black hover:text-gray-600 transition-colors"
+              aria-label="Close"
             >
               <MdArrowBack size={28} />
             </button>
@@ -349,11 +399,12 @@ export default function Reports() {
               </div>
 
               <div className="pt-4 flex justify-center">
-                <button type="submit" className="px-10 py-3 bg-[#AF0000] text-white font-bold text-xl rounded-2xl shadow-md hover:shadow-lg hover:bg-[#8A0000] transition-all">ADD TO SYSTEM</button>
+                <button type="submit" disabled={submitting} className="inline-flex items-center justify-center gap-2 px-10 py-3 bg-[#AF0000] text-white font-bold text-xl rounded-2xl shadow-md hover:shadow-lg hover:bg-[#8A0000] transition-all disabled:opacity-60 disabled:cursor-not-allowed">
+                  {submitting ? <><Spinner className="w-5 h-5" /> SAVING...</> : 'ADD TO SYSTEM'}
+                </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

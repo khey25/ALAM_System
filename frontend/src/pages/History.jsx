@@ -1,10 +1,50 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { MdArrowBack, MdHistory } from 'react-icons/md';
 import ActionBadge from '../components/ActionBadge';
+import EmptyState from '../components/EmptyState';
+import { Spinner } from '../components/LoadingUI';
 
+// One timeline card that slides in from its side the first time it scrolls into view.
+// Cards alternate sides on wider screens; on phones they all sit right of the line.
+function TimelineCard({ index, children }) {
+  const ref = useRef(null);
+  const [visible, setVisible] = useState(false);
 
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    if (!('IntersectionObserver' in window)) {
+      setVisible(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.15 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // In this layout the 1st, 3rd, 5th... cards sit on the right on wider screens
+  const fromMd = index % 2 === 0 ? 1 : -1;
+
+  return (
+    <div
+      ref={ref}
+      className={`timeline-card w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-2xl shadow border border-gray-100 bg-white hover:shadow-lg ${visible ? 'is-visible' : ''}`}
+      style={{ '--from-md': fromMd, transitionDelay: visible ? `${Math.min(index, 4) * 60}ms` : '0ms' }}
+    >
+      {children}
+    </div>
+  );
+}
 
 export default function History() {
   const navigate = useNavigate();
@@ -19,7 +59,7 @@ export default function History() {
         setLoading(false);
       } catch (error) {
         if (error.response?.status === 403) {
-  navigate('/lost');
+          navigate('/lost');
         }
         console.error("Failed to load history:", error);
         setLoading(false);
@@ -34,37 +74,22 @@ export default function History() {
     return new Date(dateString).toLocaleDateString('en-GB', options);
   };
 
-  const getBadgeStyle = (actionType) => {
-    switch(actionType) {
-      case 'ADD_ITEM': return 'bg-green-100 text-green-800 border-green-200';
-      case 'DELETE_ITEM': return 'bg-red-100 text-red-800 border-red-200';
-      case 'BULK_DELETE': return 'bg-red-100 text-red-800 border-red-200';
-      case 'SUBMIT_TICKET': return 'bg-blue-100 text-blue-800 border-blue-200';
-      case 'SUBMIT_REPORT': return 'bg-purple-100 text-purple-800 border-purple-200'; // Student Report Badge
-      case 'EDIT_PROFILE': return 'bg-yellow-100 text-yellow-800 border-yellow-200';
-      default: return 'bg-gray-100 text-gray-800 border-gray-200';
-    }
-  };
-
-  const getFriendlyActionName = (actionType) => {
-    return actionType.replace('_', ' ');
-  };
-
   return (
-    <div 
+    <div
       className="min-h-screen bg-fixed bg-cover bg-center relative flex justify-center items-start pt-24 pb-10 px-4 sm:px-8"
       style={{ backgroundImage: "url('https://github.com/khey25/ALAM_System/blob/main/images/alamsystem_bg.jpg?raw=true')" }}
     >
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm"></div>
 
       <div className="relative z-10 w-full max-w-4xl bg-white rounded-[2rem] shadow-2xl overflow-hidden flex flex-col h-[80vh]">
-        
+
         {/* Header */}
         <div className="bg-gray-50 border-b border-gray-200 p-6 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-4">
-            <button 
+            <button
               onClick={() => navigate('/account')}
               className="p-2 text-gray-400 hover:text-black hover:bg-gray-200 rounded-full transition-colors"
+              aria-label="Back to Account"
             >
               <MdArrowBack size={24} />
             </button>
@@ -76,33 +101,36 @@ export default function History() {
         </div>
 
         {/* Scrollable Timeline Content */}
-        <div className="flex-1 overflow-y-auto p-6 sm:p-10 bg-white">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-6 sm:p-10 bg-white">
           {loading ? (
-            <div className="text-center font-bold text-gray-400 py-10">Loading timeline...</div>
-          ) : logs.length === 0 ? (
-            <div className="text-center text-gray-500 py-20 flex flex-col items-center">
-              <MdHistory size={64} className="text-gray-300 mb-4" />
-              <p className="font-medium text-lg">No activity recorded yet.</p>
+            <div className="flex items-center justify-center gap-3 font-bold text-gray-400 py-10">
+              <Spinner className="w-5 h-5" /> Loading timeline...
             </div>
+          ) : logs.length === 0 ? (
+            <EmptyState
+              icon={MdHistory}
+              title="No activity yet"
+              message="Your actions, like reports you submit or profile changes, will show up here."
+            />
           ) : (
             <div className="space-y-6 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-gray-300 before:to-transparent">
-              
-              {logs.map((log) => (
+
+              {logs.map((log, index) => (
                 <div key={log.id} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
-                  
+
                   {/* Timeline Node */}
                   <div className="flex items-center justify-center w-10 h-10 rounded-full border border-white bg-[#AF0000] text-slate-500 shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10">
                     <div className="w-3 h-3 bg-white rounded-full"></div>
                   </div>
-                  
+
                   {/* Card */}
-                  <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-2xl shadow border border-gray-100 bg-white hover:shadow-lg transition-shadow">
-                    <div className="flex items-center justify-between mb-2">
+                  <TimelineCard index={index}>
+                    <div className="flex items-center justify-between gap-2 mb-2">
                       <ActionBadge actionType={log.action_type} />
-                      <time className="text-xs font-medium text-gray-400">{formatTimestamp(log.timestamp)}</time>
+                      <time className="text-xs font-medium text-gray-400 text-right">{formatTimestamp(log.timestamp)}</time>
                     </div>
                     <p className="text-sm text-gray-700 mt-2 font-medium leading-relaxed">{log.description}</p>
-                  </div>
+                  </TimelineCard>
 
                 </div>
               ))}

@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
+import { FullPageLoader, Spinner } from '../components/LoadingUI';
 
 export default function Account() {
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [status, setStatus] = useState({ loading: true, saving: false, error: '', success: '' });
-  
+
   const [userData, setUserData] = useState({
     full_name: '',
     role: '',
@@ -50,17 +51,17 @@ export default function Account() {
       });
       setStatus(prev => ({ ...prev, saving: false, success: 'Profile updated successfully!' }));
       setIsEditing(false);
-      
+
       setTimeout(() => setStatus(prev => ({ ...prev, success: '' })), 3000);
     } catch (error) {
       setStatus(prev => ({ ...prev, saving: false, error: 'Failed to save changes.' }));
     }
   };
 
-  if (status.loading) return <div className="min-h-screen bg-black/10 flex items-center justify-center font-bold">Loading...</div>;
+  if (status.loading) return <FullPageLoader message="Loading your account..." />;
 
   return (
-    <div 
+    <div
       className="min-h-screen bg-fixed bg-cover bg-center relative flex items-center justify-center p-4"
       style={{ backgroundImage: "url('https://github.com/khey25/ALAM_System/blob/main/images/alamsystem_bg.jpg?raw=true')" }}
     >
@@ -68,7 +69,7 @@ export default function Account() {
 
       {/* Added space-y-4 to create that fair space between the containers */}
       <div className="relative z-10 w-full max-w-md flex flex-col items-center space-y-4 pt-10">
-        
+
         {/* TOP CONTAINER: Changed to w-full to perfectly match the bottom container's width */}
         <div className="bg-white w-full py-4 px-6 rounded-[2rem] shadow-xl text-center z-20">
           <h1 className="text-xl font-bold text-black tracking-wide">ACCOUNT</h1>
@@ -79,9 +80,9 @@ export default function Account() {
 
         {/* BOTTOM CONTAINER: Removed the negative margin (-mt-6) to stop the collision */}
         <div className="bg-white w-full rounded-[2rem] p-8 shadow-2xl relative">
-          
+
           {/* Edit Button (Pencil Icon) */}
-          <button 
+          <button
             onClick={() => setIsEditing(!isEditing)}
             className="absolute top-8 right-8 text-gray-400 hover:text-[#AF0000] transition-colors"
             title="Edit Profile"
@@ -96,14 +97,14 @@ export default function Account() {
           {status.error && <div className="mb-4 p-2 bg-red-100 text-red-800 text-xs rounded-xl text-center font-bold">{status.error}</div>}
 
           <div className="w-full flex flex-col items-center space-y-5 text-center mt-2">
-            
+
             {/* FULL NAME */}
             <div>
               <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-1">Full Name</label>
               {isEditing ? (
-                <input 
-                  type="text" 
-                  value={userData.full_name} 
+                <input
+                  type="text"
+                  value={userData.full_name}
                   onChange={(e) => setUserData({...userData, full_name: e.target.value})}
                   className="w-full max-w-[250px] border border-black rounded-sm px-2 py-1 outline-none focus:ring-1 focus:ring-[#AF0000] text-center text-sm font-bold"
                   placeholder="e.g. Juan Dela Cruz"
@@ -134,9 +135,9 @@ export default function Account() {
             <div>
               <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-1">Contact Number</label>
               {isEditing ? (
-                <input 
-                  type="text" 
-                  value={userData.contact_number} 
+                <input
+                  type="text"
+                  value={userData.contact_number}
                   onChange={(e) => setUserData({...userData, contact_number: e.target.value})}
                   className="w-full max-w-[250px] border border-black rounded-sm px-2 py-1 outline-none focus:ring-1 focus:ring-[#AF0000] text-center text-sm font-medium"
                   placeholder="09123456789"
@@ -152,9 +153,9 @@ export default function Account() {
                 <button
                   onClick={handleSave}
                   disabled={status.saving}
-                  className="px-10 py-3 bg-green-700 text-white font-bold text-xs rounded-full shadow-md hover:bg-green-800 transition-colors disabled:opacity-50 tracking-wider w-[80%]"
+                  className="inline-flex items-center justify-center gap-2 px-10 py-3 bg-green-700 text-white font-bold text-xs rounded-full shadow-md hover:bg-green-800 transition-colors disabled:opacity-50 tracking-wider w-[80%]"
                 >
-                  {status.saving ? 'SAVING...' : 'SAVE CHANGES'}
+                  {status.saving ? <><Spinner /> SAVING...</> : 'SAVE CHANGES'}
                 </button>
               ) : (
                 <div className="flex flex-col items-center gap-3 w-full">

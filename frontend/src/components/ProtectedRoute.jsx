@@ -1,29 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import api from '../api';
-
-// 1 Hour = 60 minutes * 60 seconds * 1000 milliseconds = 3,600,000
-const ONE_HOUR = 3600000;
-
-function isJwtExpired(token) {
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    if (!payload.exp) return true;
-    return payload.exp * 1000 <= Date.now();
-  } catch {
-    return true;
-  }
-}
+import { FullPageLoader } from './LoadingUI';
+import { useToast } from './Toast';
+import { isJwtExpired, isStopwatchExpired } from './session';
 
 export default function ProtectedRoute({ children, allowedRoles = null, allowGuest = false }) {
+  const toast = useToast();
   const token = localStorage.getItem('token');
   const guestName = localStorage.getItem('guestName');
-  const loginTimestamp = localStorage.getItem('loginTimestamp');
 
-  const isStopwatchExpired = Boolean(
-    token && loginTimestamp && Date.now() - parseInt(loginTimestamp, 10) > ONE_HOUR
-  );
-  const isTokenExpired = Boolean(token && (isJwtExpired(token) || isStopwatchExpired));
+  const isTokenExpired = Boolean(token && (isJwtExpired(token) || isStopwatchExpired()));
   const hasValidToken = Boolean(token && !isTokenExpired);
   const rolesKey = allowedRoles ? allowedRoles.join(',') : '';
 
@@ -43,7 +30,7 @@ export default function ProtectedRoute({ children, allowedRoles = null, allowGue
     if (isTokenExpired) {
       if (localStorage.getItem('token')) {
         localStorage.clear();
-        alert("Your secure session has expired. Please log in again.");
+        toast.info("Your secure session has expired. Please log in again.", 7000);
       }
       setStatus('redirect-login');
       return;
@@ -105,14 +92,10 @@ export default function ProtectedRoute({ children, allowedRoles = null, allowGue
     return () => {
       isMounted = false;
     };
-  }, [token, guestName, isTokenExpired, hasValidToken, allowGuest, rolesKey]);
+  }, [token, guestName, isTokenExpired, hasValidToken, allowGuest, rolesKey, toast]);
 
   if (status === 'checking') {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-900 text-white font-semibold tracking-wide">
-        Verifying access...
-      </div>
-    );
+    return <FullPageLoader message="Verifying access..." />;
   }
 
   if (status === 'redirect-login') {

@@ -1,4 +1,5 @@
 import { MdArrowBack } from 'react-icons/md';
+import Modal from './Modal';
 
 const STATUS_LABELS = {
   AVAILABLE_CSA: 'Available at CSA',
@@ -77,64 +78,62 @@ export default function ItemDetailModal({ item, onClose, children }) {
   const showDescription = 'description' in item; // admin-only field
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 transition-opacity overflow-y-auto pt-10 pb-10">
-      <div className="bg-white w-full max-w-md rounded-[2rem] p-8 relative shadow-2xl my-auto mx-4">
-        <button onClick={onClose} className="absolute top-6 left-6 text-black hover:text-gray-600 transition-colors">
-          <MdArrowBack size={28} />
-        </button>
+    <Modal onClose={onClose} label={item.item_name}>
+      <button onClick={onClose} className="absolute top-6 left-6 text-black hover:text-gray-600 transition-colors" aria-label="Close">
+        <MdArrowBack size={28} />
+      </button>
 
-        {/* Header */}
-        <div className="text-center mt-8 mb-6">
-          {isClaimed ? (
-            <p className="text-green-600 font-black tracking-widest uppercase text-sm">RETRIEVED</p>
-          ) : (
-            <p className="text-[#AF0000] font-bold text-sm">
-              Status: {STATUS_LABELS[item.status] || item.status_display}
-            </p>
-          )}
-          <h2 className="text-2xl font-bold text-black mt-2 break-words">{item.item_name}</h2>
-        </div>
-
-        {/* Description: logged-in users only (guests don't receive this field) */}
-        {'item_description' in item && (
-          <Section title="Description">
-            <p className={`text-sm whitespace-pre-wrap break-words ${item.item_description ? 'text-gray-900' : 'text-gray-400 italic'}`}>
-              {item.item_description || 'No description provided'}
-            </p>
-          </Section>
+      {/* Header */}
+      <div className="text-center mt-8 mb-6">
+        {isClaimed ? (
+          <p className="text-green-600 font-black tracking-widest uppercase text-sm">RETRIEVED</p>
+        ) : (
+          <p className="text-[#AF0000] font-bold text-sm">
+            Status: {STATUS_LABELS[item.status] || item.status_display}
+          </p>
         )}
-
-        {/* Item details: every role */}
-        <Section title="Item Details">
-          <DetailRow label="Location Found" value={item.location_found} />
-          <DetailRow label="Date Found" value={formatDate(item.found_date)} />
-          <DetailRow label="Time Found" value={formatTime(item.found_time)} />
-          <DetailRow label="Date Logged" value={formatDate(item.date_logged)} />
-        </Section>
-
-        {/* Claim details: Found page, fields filtered by role on the backend */}
-        {isClaimed && (
-          <Section title="Claim Details">
-            <DetailRow label="Retrieval Office" value={item.claimed_location} />
-            <DetailRow label="Date Claimed" value={formatDate(item.claimed_date)} />
-            <DetailRow label="Time Claimed" value={formatTime(item.claimed_time)} />
-            {'claimed_by_name' in item && <DetailRow label="Claimer Name" value={item.claimed_by_name} />}
-            {'claimed_by_email' in item && <DetailRow label="Claimer Email" value={item.claimed_by_email} />}
-          </Section>
-        )}
-
-        {/* Full record: admins only */}
-        {showDescription && (
-          <Section title="Full Record (Admin Only)">
-            {parseDescription(item.description).map((line, i) => (
-              <DetailRow key={i} label={line.label} value={line.value} />
-            ))}
-            {item.reporter_email && <DetailRow label="Logged By" value={item.reporter_email} />}
-          </Section>
-        )}
-
-        {children && <div className="pt-2 flex flex-col gap-3">{children}</div>}
+        <h2 className="text-2xl font-bold text-black mt-2 break-words">{item.item_name}</h2>
       </div>
-    </div>
+
+      {/* Description: logged-in users only (guests don't receive this field) */}
+      {'item_description' in item && (
+        <Section title="Description">
+          <p className={`text-sm whitespace-pre-wrap break-words ${item.item_description ? 'text-gray-900' : 'text-gray-400 italic'}`}>
+            {item.item_description || 'No description provided'}
+          </p>
+        </Section>
+      )}
+
+      {/* Item details: every role */}
+      <Section title="Item Details">
+        <DetailRow label="Location Found" value={item.location_found} />
+        <DetailRow label="Date Found" value={formatDate(item.found_date)} />
+        <DetailRow label="Time Found" value={formatTime(item.found_time)} />
+        <DetailRow label="Date Logged" value={formatDate(item.date_logged)} />
+      </Section>
+
+      {/* Claim details: Found page, fields filtered by role on the backend */}
+      {isClaimed && (
+        <Section title="Claim Details">
+          <DetailRow label="Retrieval Office" value={item.claimed_location} />
+          <DetailRow label="Date Claimed" value={formatDate(item.claimed_date)} />
+          <DetailRow label="Time Claimed" value={formatTime(item.claimed_time)} />
+          {'claimed_by_name' in item && <DetailRow label="Claimer Name" value={item.claimed_by_name} />}
+          {'claimed_by_email' in item && <DetailRow label="Claimer Email" value={item.claimed_by_email} />}
+        </Section>
+      )}
+
+      {/* Full record: admins only */}
+      {showDescription && (
+        <Section title="Full Record (Admin Only)">
+          {parseDescription(item.description).map((line, i) => (
+            <DetailRow key={i} label={line.label} value={line.value} />
+          ))}
+          {item.reporter_email && <DetailRow label="Logged By" value={item.reporter_email} />}
+        </Section>
+      )}
+
+      {children && <div className="pt-2 flex flex-col gap-3">{children}</div>}
+    </Modal>
   );
 }

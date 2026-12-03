@@ -1,15 +1,23 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
-import { MdAdd, MdArrowBack, MdDeleteOutline } from 'react-icons/md';
+import { MdArrowBack, MdDeleteOutline, MdCheckCircle, MdSearch } from 'react-icons/md';
 import DescriptionField from '../components/DescriptionField';
 import ItemDetailModal from '../components/ItemDetailModal';
 import DeleteReasonModal from '../components/DeleteReasonModal';
 import ItemSearchBar, { matchesSearch } from '../components/ItemSearchBar';
+import ItemCard from '../components/ItemCard';
+import { CardSkeletonGrid, Spinner } from '../components/LoadingUI';
+import Modal from '../components/Modal';
+import SuccessDialog from '../components/SuccessDialog';
+import { useToast } from '../components/Toast';
+import EmptyState from '../components/EmptyState';
+import FloatingActionButton from '../components/FloatingActionButton';
 
 
 export default function FoundItems() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -17,8 +25,12 @@ export default function FoundItems() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showBulkDialog, setShowBulkDialog] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // True while the add/report form is being sent, so it can't be submitted twice
+  const [submitting, setSubmitting] = useState(false);
+  // Success popup after a student submits a report: { title, message }
+  const [success, setSuccess] = useState(null);
 
-  const role = localStorage.getItem('role'); 
+  const role = localStorage.getItem('role');
 
   // Bulk Delete States
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -34,23 +46,19 @@ export default function FoundItems() {
     try {
       const response = await api.get('items/?found=true');
       setItems(response.data);
-      setLoading(false);
     } catch (error) {
       if (error.response && error.response.status === 401) {
         localStorage.clear();
         navigate('/');
       }
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchItems();
   }, [navigate]);
-
-  const formatDate = (dateString) => {
-    if (!dateString) return 'N/A';
-    return new Date(dateString).toLocaleDateString('en-GB'); 
-  };
 
   // --- SEARCH, OFFICE FILTER & SORT (by claim date) ---
   const visibleItems = useMemo(() => {
@@ -101,13 +109,15 @@ export default function FoundItems() {
   const confirmSingleDelete = async (reason) => {
     if (!detailItem) return;
     setDeleting(true);
+    const name = detailItem.item_name;
     try {
       await api.delete(`items/${detailItem.id}/`, { data: { reason } });
       setShowDeleteDialog(false);
       setDetailItem(null);
+      toast.success(`"${name}" was removed.`);
       fetchItems();
     } catch (error) {
-      alert(errorText(error, "Failed to remove item."));
+      toast.error(errorText(error, "Failed to remove item."));
     } finally {
       setDeleting(false);
     }
@@ -118,14 +128,16 @@ export default function FoundItems() {
   const confirmBulkDelete = async (reason) => {
     if (selectedIds.length === 0) return;
     setDeleting(true);
+    const count = selectedIds.length;
     try {
       await api.post('items/bulk-delete/', { item_ids: selectedIds, reason });
       setShowBulkDialog(false);
       setSelectedIds([]);
       setIsSelectionMode(false);
+      toast.success(`${count} ${count === 1 ? 'item was' : 'items were'} removed.`);
       fetchItems();
     } catch (error) {
-      alert(errorText(error, "Failed to delete items."));
+      toast.error(errorText(error, "Failed to delete items."));
     } finally {
       setDeleting(false);
     }
@@ -133,6 +145,7 @@ export default function FoundItems() {
 
   const handleStudentSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const compiledDescription = `Reported by: ${studentForm.name} | Date Lost: ${studentForm.dateLost} | Time: ${studentForm.timeLost}`;
     const payload = {
       item_name: studentForm.itemLost,
@@ -143,22 +156,29 @@ export default function FoundItems() {
       status: 'LOST_REPORTED'
     };
 
+    setSubmitting(true);
     try {
       await api.post('items/', payload);
       setShowModal(false);
+      setSuccess({
+        title: 'Report submitted!',
+        message: `Your report for "${payload.item_name}" was sent. An admin will review it, and you can follow its progress in My Reports.`,
+      });
       setStudentForm({ name: '', itemLost: '', itemDescription: '', lastSeen: '', dateLost: '', timeLost: '' });
-      alert("Report submitted successfully! Admins will review it.");
-      fetchItems(); 
+      fetchItems();
     } catch (error) {
-      alert("Failed to submit the report.");
+      toast.error(errorText(error, "Failed to submit the report."));
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleAdminSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const compiledDescription = `Surrendered by: ${adminForm.name} | Holding Office: ${adminForm.currentOffice} | Date: ${adminForm.dateFound} | Time: ${adminForm.timeFound}`;
     const correctStatus = adminForm.currentOffice === 'CSA Office' ? 'AVAILABLE_CSA' : 'AVAILABLE_MAIN';
-    
+
     const payload = {
       item_name: adminForm.itemFound,
       item_description: adminForm.itemDescription.trim(),
@@ -168,14 +188,17 @@ export default function FoundItems() {
       status: correctStatus
     };
 
+    setSubmitting(true);
     try {
       await api.post('items/', payload);
       setShowModal(false);
       setAdminForm({ name: '', itemFound: '', itemDescription: '', locationFound: '', currentOffice: '', dateFound: '', timeFound: '' });
-      alert("Item added successfully. It is now visible on the Lost page.");
-      fetchItems(); 
+      toast.success(`"${payload.item_name}" was added. It is now visible on the Lost page.`);
+      fetchItems();
     } catch (error) {
-      alert("Failed to log the item.");
+      toast.error(errorText(error, "Failed to log the item."));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -194,7 +217,7 @@ export default function FoundItems() {
             resultCount={visibleItems.length}
           />
         )}
-        
+
         {/* Bulk Delete Toolbar */}
         {isSelectionMode && (
           <div className="absolute top-24 left-0 right-0 flex justify-center z-20 fade-in px-4">
@@ -211,45 +234,43 @@ export default function FoundItems() {
         )}
 
         {loading ? (
-          <div className="text-center text-white text-xl py-10 font-bold drop-shadow-md">Loading items...</div>
+          <CardSkeletonGrid count={8} />
         ) : (
           <div className="w-full max-w-7xl mx-auto">
             {items.length === 0 ? (
-              <div className="text-center text-white text-lg py-6 px-12 font-medium bg-black/60 mx-auto rounded-2xl backdrop-blur-md w-fit shadow-2xl border border-white/10">
-                No FOUND items are currently reported.
-              </div>
+              <EmptyState
+                variant="dark"
+                icon={MdCheckCircle}
+                title="No claimed items yet"
+                message="Items show up here once their owners pick them up from the CSA or Main Security office."
+              />
             ) : visibleItems.length === 0 ? (
-              <div className="text-center text-white text-lg py-6 px-12 font-medium bg-black/60 mx-auto rounded-2xl backdrop-blur-md w-fit shadow-2xl border border-white/10">
-                <p>No items match your search.</p>
-                <button
-                  onClick={clearFilters}
-                  className="mt-4 px-6 py-2 bg-[#AF0000] text-white font-bold text-xs rounded-full hover:bg-[#8A0000] transition-colors tracking-wider"
-                >
-                  CLEAR FILTERS
-                </button>
-              </div>
-              
-            ) : (
-              // THE FIX: Changed from flex overflow-x-auto to responsive Grid
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {visibleItems.map((item) => (
-                  <div 
-                    key={item.id} 
-                    onClick={() => handleCardClick(item)}
-                    className={`bg-white rounded-[2rem] shadow-2xl overflow-hidden opacity-90 grayscale-[10%] transform transition-all w-full
-                      cursor-pointer hover:scale-105 hover:shadow-[0_10px_40px_rgba(175,0,0,0.3)]
-                      ${selectedIds.includes(item.id) ? 'ring-4 ring-[#AF0000] scale-105 grayscale-0 opacity-100' : ''}`} 
-                    style={{ minHeight: '180px' }}
+              <EmptyState
+                variant="dark"
+                icon={MdSearch}
+                title="No matching items"
+                message="Try a different word, another office, or clear the filters."
+                action={
+                  <button
+                    onClick={clearFilters}
+                    className="px-6 py-2 bg-[#AF0000] text-white font-bold text-xs rounded-full hover:bg-[#8A0000] transition-colors tracking-wider"
                   >
-                    <div className="p-6 text-sm text-gray-900 font-medium space-y-2 flex flex-col h-full justify-center">
-                      <p className="text-green-600 font-black tracking-widest uppercase text-lg mb-2">RETRIEVED</p>
-                      <p className="text-lg font-bold">{item.item_name}</p>
-                      <div className="text-xs text-gray-600 space-y-1">
-                        <p>Date logged: {formatDate(item.date_logged)}</p>
-                        <p>Location: {item.location_found}</p>
-                      </div>
-                    </div>
-                  </div>
+                    CLEAR FILTERS
+                  </button>
+                }
+              />
+
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {visibleItems.map((item, index) => (
+                  <ItemCard
+                    key={item.id}
+                    item={item}
+                    index={index}
+                    onClick={() => handleCardClick(item)}
+                    selectable={role === 'ADMIN' && isSelectionMode}
+                    selected={selectedIds.includes(item.id)}
+                  />
                 ))}
               </div>
             )}
@@ -257,25 +278,24 @@ export default function FoundItems() {
         )}
       </div>
 
-      {/* Floating Action Buttons */}
-      {role && !showModal && !detailItem && !isSelectionMode && (
-        <div className="fixed bottom-8 right-8 z-40 flex flex-col gap-4">
-          {role === 'ADMIN' && (
-            <button 
-              onClick={() => setIsSelectionMode(true)} 
-              className="p-4 bg-[#AF0000] text-white rounded-full shadow-lg hover:bg-[#8A0000] hover:scale-110 transition-all flex items-center justify-center"
-              title="Select Multiple Items to Delete"
-            >
-              <MdDeleteOutline size={28} />
-            </button>
+      {/* Floating Action Buttons: labels slide out on hover; + turns into × while the form is open (larger screens) */}
+      {role && !detailItem && !isSelectionMode && (
+        <div className={`fixed bottom-8 right-8 flex flex-col items-end gap-4 ${showModal ? 'z-[55] hidden sm:flex' : 'z-40'}`}>
+          {role === 'ADMIN' && !showModal && (
+            <FloatingActionButton
+              icon={MdDeleteOutline}
+              iconSize={28}
+              label="Select items to delete"
+              onClick={() => setIsSelectionMode(true)}
+            />
           )}
-          <button 
-            onClick={() => setShowModal(true)} 
-            className="p-4 bg-[#AF0000] text-white rounded-full shadow-lg hover:bg-[#8A0000] hover:scale-110 transition-all flex items-center justify-center"
-            title="Add Item"
-          >
-            <MdAdd size={32} />
-          </button>
+          <FloatingActionButton
+            label={role === 'ADMIN' ? 'Turn in a found item' : 'Report a lost item'}
+            morph
+            open={showModal}
+            disabled={submitting}
+            onClick={() => setShowModal((open) => !open)}
+          />
         </div>
       )}
 
@@ -317,9 +337,8 @@ export default function FoundItems() {
 
       {/* SMART MODAL */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 transition-opacity">
-          <div className="bg-white w-full max-w-md rounded-[2rem] p-8 relative shadow-2xl mx-4 transform transition-all">
-            <button onClick={() => setShowModal(false)} className="absolute top-6 left-6 text-black hover:text-gray-600 transition-colors">
+        <Modal onClose={() => setShowModal(false)} closeDisabled={submitting} label={role === 'ADMIN' ? 'Turn in a found item' : 'Report a lost item'}>
+            <button onClick={() => setShowModal(false)} disabled={submitting} className="absolute top-6 left-6 text-black hover:text-gray-600 transition-colors" aria-label="Close">
               <MdArrowBack size={28} />
             </button>
             <div className="h-8"></div>
@@ -356,7 +375,9 @@ export default function FoundItems() {
                   <input type="time" required value={adminForm.timeFound} onChange={(e) => setAdminForm({...adminForm, timeFound: e.target.value})} className="w-full border border-black rounded px-3 py-2 outline-none focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] transition-colors" />
                 </div>
                 <div className="pt-4 flex justify-center">
-                  <button type="submit" className="px-10 py-3 bg-[#AF0000] text-white font-bold text-xl rounded-2xl shadow-md hover:shadow-lg hover:bg-[#8A0000] transition-all">TURN IN</button>
+                  <button type="submit" disabled={submitting} className="inline-flex items-center justify-center gap-2 px-10 py-3 bg-[#AF0000] text-white font-bold text-xl rounded-2xl shadow-md hover:shadow-lg hover:bg-[#8A0000] transition-all disabled:opacity-60 disabled:cursor-not-allowed">
+                    {submitting ? <><Spinner className="w-5 h-5" /> SAVING...</> : 'TURN IN'}
+                  </button>
                 </div>
               </form>
             ) : (
@@ -383,12 +404,26 @@ export default function FoundItems() {
                   <input type="time" required value={studentForm.timeLost} onChange={(e) => setStudentForm({...studentForm, timeLost: e.target.value})} className="w-full border border-black rounded px-3 py-2 outline-none focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] transition-colors" />
                 </div>
                 <div className="pt-4 flex justify-center">
-                  <button type="submit" className="px-10 py-3 bg-[#AF0000] text-white font-bold text-xl rounded-2xl shadow-md hover:shadow-lg hover:bg-[#8A0000] transition-all">SUBMIT REPORT</button>
+                  <button type="submit" disabled={submitting} className="inline-flex items-center justify-center gap-2 px-10 py-3 bg-[#AF0000] text-white font-bold text-xl rounded-2xl shadow-md hover:shadow-lg hover:bg-[#8A0000] transition-all disabled:opacity-60 disabled:cursor-not-allowed">
+                    {submitting ? <><Spinner className="w-5 h-5" /> SUBMITTING...</> : 'SUBMIT REPORT'}
+                  </button>
                 </div>
               </form>
             )}
-          </div>
-        </div>
+        </Modal>
+      )}
+
+      {/* SUCCESS POPUP (animated check mark) */}
+      {success && (
+        <SuccessDialog title={success.title} message={success.message} onClose={() => setSuccess(null)}>
+          <button
+            type="button"
+            onClick={() => { setSuccess(null); navigate('/my-reports'); }}
+            className="w-full py-3 border-2 border-[#AF0000] text-[#AF0000] font-bold rounded-2xl hover:bg-red-50 transition-colors"
+          >
+            VIEW MY REPORTS
+          </button>
+        </SuccessDialog>
       )}
     </div>
   );

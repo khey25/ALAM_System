@@ -1,6 +1,47 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { MdCheck, MdClose } from 'react-icons/md';
 import api from '../api';
+import { Spinner } from '../components/LoadingUI';
+import PasswordInput from '../components/PasswordInput';
+
+const BG_IMAGE = "url('https://github.com/khey25/ALAM_System/blob/main/images/alamsystem_bg.jpg?raw=true')";
+
+// Same rules as the pattern below and the backend (users/views.py PASSWORD_COMPLEXITY_REGEX)
+const PASSWORD_RULES = [
+  { label: 'At least 8 characters', test: (p) => p.length >= 8 },
+  { label: 'One uppercase letter', test: (p) => /[A-Z]/.test(p) },
+  { label: 'One lowercase letter', test: (p) => /[a-z]/.test(p) },
+  { label: 'One number', test: (p) => /\d/.test(p) },
+  { label: 'One special character (!@#$%^&*)', test: (p) => /[!@#$%^&*]/.test(p) },
+];
+
+const STRENGTH = [
+  { label: 'Too weak', bar: 'bg-red-500', text: 'text-red-600' },
+  { label: 'Too weak', bar: 'bg-red-500', text: 'text-red-600' },
+  { label: 'Weak', bar: 'bg-orange-500', text: 'text-orange-600' },
+  { label: 'Fair', bar: 'bg-amber-400', text: 'text-amber-600' },
+  { label: 'Almost there', bar: 'bg-lime-500', text: 'text-lime-700' },
+  { label: 'Strong', bar: 'bg-green-600', text: 'text-green-700' },
+];
+
+function RuleItem({ met, children }) {
+  return (
+    <li className={`flex items-center gap-2 text-xs transition-colors duration-200 ${met ? 'text-green-700 font-medium' : 'text-gray-500'}`}>
+      <span
+        key={met ? 'met' : 'unmet'}
+        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+          met ? 'check-pop bg-green-600 text-white' : 'border border-gray-300 bg-white'
+        }`}
+        aria-hidden="true"
+      >
+        {met && <MdCheck size={12} />}
+      </span>
+      {children}
+      <span className="sr-only">{met ? '(done)' : '(not yet)'}</span>
+    </li>
+  );
+}
 
 export default function SetPassword() {
   const [password, setPassword] = useState('');
@@ -14,6 +55,10 @@ export default function SetPassword() {
 
   const token = searchParams.get('token');
   const linkType = searchParams.get('type') === 'setup' ? 'setup' : 'forgot';
+
+  const metCount = PASSWORD_RULES.filter((rule) => rule.test(password)).length;
+  const strength = STRENGTH[metCount];
+  const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -60,7 +105,7 @@ export default function SetPassword() {
     <div className="flex min-h-screen bg-white font-sans">
 
       {/* LEFT SIDE: Form */}
-      <div className="w-full lg:w-1/2 flex flex-col justify-center px-8 sm:px-16 md:px-24 lg:px-32 relative">
+      <div className="w-full lg:w-1/2 flex flex-col justify-center px-8 sm:px-16 md:px-24 lg:px-32 py-10 relative">
         <div className="w-full max-w-md mx-auto lg:mx-0">
 
           <div className="mb-8 text-left">
@@ -85,7 +130,7 @@ export default function SetPassword() {
           )}
 
           {notification && (
-            <div className={`mb-6 p-4 text-sm rounded-xl border ${
+            <div key={notification.text} className={`fade-in mb-6 p-4 text-sm rounded-xl border ${
               notification.type === 'success'
                 ? 'bg-green-50 text-green-800 border-green-200'
                 : 'bg-red-50 text-red-800 border-red-200'
@@ -115,37 +160,74 @@ export default function SetPassword() {
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="block text-xs font-medium text-gray-800 mb-2">New Password</label>
-              <input
-                type="password" required
+              <label htmlFor="new-password" className="block text-xs font-medium text-gray-800 mb-2">New Password</label>
+              <PasswordInput
+                id="new-password"
+                required
+                autoComplete="new-password"
                 pattern="(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[!@#$%^&*]).{8,}"
                 title="Must contain at least 8 characters, including one uppercase letter, one lowercase letter, one number, and one special character (!@#$%^&*)"
                 value={password} onChange={(e) => setPassword(e.target.value)}
+                aria-describedby="password-rules"
                 className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] outline-none transition-colors"
                 placeholder="••••••••"
               />
-              <p className="mt-2 text-[11px] text-gray-500 leading-tight">
-                Must be at least 8 characters with 1 uppercase, 1 lowercase, 1 number, and 1 special character (!@#$%^&*).
-              </p>
+
+              {/* Strength bar: one segment per rule met */}
+              <div className="mt-3 flex items-center gap-3" aria-hidden={password.length === 0}>
+                <div className="flex-1 grid grid-cols-5 gap-1.5">
+                  {PASSWORD_RULES.map((rule, i) => (
+                    <span
+                      key={rule.label}
+                      className={`h-1.5 rounded-full transition-colors duration-300 ${i < metCount ? strength.bar : 'bg-gray-200'}`}
+                    />
+                  ))}
+                </div>
+                <span className={`text-[11px] font-bold w-24 text-right ${password ? strength.text : 'text-gray-400'}`}>
+                  {password ? strength.label : 'Strength'}
+                </span>
+              </div>
+
+              {/* Live checklist */}
+              <ul id="password-rules" className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+                {PASSWORD_RULES.map((rule) => (
+                  <RuleItem key={rule.label} met={rule.test(password)}>{rule.label}</RuleItem>
+                ))}
+              </ul>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-800 mb-2">Confirm Password</label>
-              <input
-                type="password" required
+              <label htmlFor="confirm-password" className="block text-xs font-medium text-gray-800 mb-2">Confirm Password</label>
+              <PasswordInput
+                id="confirm-password"
+                required
+                autoComplete="new-password"
                 value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] outline-none transition-colors"
+                aria-describedby="password-match"
+                className={`w-full px-4 py-3 border rounded-xl focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] outline-none transition-colors ${
+                  confirmPassword && !passwordsMatch ? 'border-red-300' : passwordsMatch ? 'border-green-500' : 'border-gray-300'
+                }`}
                 placeholder="••••••••"
               />
+              {confirmPassword && (
+                <p
+                  id="password-match"
+                  className={`mt-2 flex items-center gap-1.5 text-xs font-medium ${passwordsMatch ? 'text-green-700' : 'text-red-600'}`}
+                  aria-live="polite"
+                >
+                  {passwordsMatch ? <MdCheck size={14} /> : <MdClose size={14} />}
+                  {passwordsMatch ? 'Passwords match' : 'Passwords do not match yet'}
+                </p>
+              )}
             </div>
 
             <div className="pt-4">
               <button
                 type="submit"
                 disabled={isSubmitting || !token}
-                className="w-full py-3 text-white bg-[#AF0000] hover:bg-[#8A0000] disabled:opacity-60 rounded-xl font-bold tracking-wide shadow-md hover:shadow-lg transition-all"
+                className="inline-flex items-center justify-center gap-2 w-full py-3 text-white bg-[#AF0000] hover:bg-[#8A0000] disabled:opacity-60 rounded-xl font-bold tracking-wide shadow-md hover:shadow-lg transition-all"
               >
-                {isSubmitting ? 'SAVING...' : 'SAVE & LOGIN'}
+                {isSubmitting ? <><Spinner /> SAVING...</> : 'SAVE & LOGIN'}
               </button>
             </div>
           </form>
@@ -153,11 +235,9 @@ export default function SetPassword() {
         </div>
       </div>
 
-      {/* RIGHT SIDE: Presentation Image */}
-      <div
-        className="hidden lg:flex w-1/2 relative bg-gray-900 bg-cover bg-center"
-        style={{ backgroundImage: "url('https://github.com/khey25/ALAM_System/blob/main/images/alamsystem_bg.jpg?raw=true')" }}
-      >
+      {/* RIGHT SIDE: Presentation Image (slowly zooms: Ken Burns effect) */}
+      <div className="hidden lg:flex w-1/2 relative bg-gray-900 overflow-hidden">
+        <div className="kenburns absolute inset-0 bg-cover bg-center" style={{ backgroundImage: BG_IMAGE }} aria-hidden="true"></div>
         <div className="absolute inset-0 bg-black/60"></div>
         <div className="relative z-10 flex flex-col justify-center items-end w-full h-full p-16 text-right">
           <h3 className="text-sm font-semibold text-white tracking-widest uppercase mb-1">

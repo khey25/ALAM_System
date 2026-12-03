@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api';
 import { MdArrowBack } from 'react-icons/md';
+import { Spinner } from '../components/LoadingUI';
+import PasswordInput from '../components/PasswordInput';
+
+const BG_IMAGE = "url('https://github.com/khey25/ALAM_System/blob/main/images/alamsystem_bg.jpg?raw=true')";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
@@ -12,6 +16,8 @@ export default function Login() {
     : 'login';
 
   const [view, setView] = useState(initialView);
+  // Which way the form slides when the view changes ('view-forward' into a sub-view, 'view-back' to Log in)
+  const [viewAnim, setViewAnim] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,14 +26,22 @@ export default function Login() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [lastLinkRequest, setLastLinkRequest] = useState(null); // { type: 'setup' | 'forgot', email }
   const [resendCooldown, setResendCooldown] = useState(0);
+  // Wrong password: shake the form once and outline the password box in red until the user types again
+  const [shake, setShake] = useState(false);
+  const [passwordError, setPasswordError] = useState(false);
 
   const navigate = useNavigate();
+
+  const switchView = (newView) => {
+    setViewAnim(newView === 'login' ? 'view-back' : 'view-forward');
+    setView(newView);
+  };
 
   // Keep view synced if redirected from an expired link (e.g. /?view=forgot or /?view=setup)
   useEffect(() => {
     const paramView = searchParams.get('view');
     if (paramView && ['setup', 'forgot', 'guest', 'login'].includes(paramView)) {
-      setView(paramView);
+      switchView(paramView);
     }
   }, [searchParams]);
 
@@ -41,9 +55,10 @@ export default function Login() {
   }, [resendCooldown]);
 
   const handleViewChange = (newView) => {
-    setView(newView);
+    switchView(newView);
     setNotification(null);
     setPassword('');
+    setPasswordError(false);
     setLastLinkRequest(null);
     setResendCooldown(0);
     if (searchParams.get('view')) {
@@ -98,7 +113,7 @@ export default function Login() {
           type: 'success',
           text: `Success! A setup link has been sent to ${email}. This link will expire in 10 minutes (check Spam/Junk if you don't see it).`
         });
-        setView('login');
+        switchView('login');
         if (searchParams.get('view')) setSearchParams({});
       } catch (error) {
         setNotification({
@@ -117,7 +132,7 @@ export default function Login() {
           type: 'success',
           text: `If an account exists for ${email}, a reset link has been sent. The link expires in 10 minutes (check Spam/Junk if you don't see it).`
         });
-        setView('login');
+        switchView('login');
         if (searchParams.get('view')) setSearchParams({});
       } catch (error) {
         setNotification({
@@ -144,6 +159,8 @@ export default function Login() {
       } catch (error) {
         console.error(error);
         setNotification({ type: 'error', text: "Invalid email or password. Please try again." });
+        setPasswordError(true);
+        setShake(true);
       } finally {
         setIsSubmitting(false);
       }
@@ -156,7 +173,7 @@ export default function Login() {
       {/* LEFT SIDE: Form & Logic */}
       <div className="w-full lg:w-1/2 flex flex-col justify-center px-8 sm:px-16 md:px-24 lg:px-32 relative">
 
-        <div className="w-full max-w-md mx-auto lg:mx-0">
+        <div key={view} className={`w-full max-w-md mx-auto lg:mx-0 ${viewAnim}`}>
 
           {/* BACK ARROW BUTTON */}
           {view !== 'login' && (
@@ -200,7 +217,7 @@ export default function Login() {
 
           {/* INLINE NOTIFICATION + RESEND LINK OPTION */}
           {notification && (
-            <div className={`mb-6 p-4 text-sm rounded-xl border ${
+            <div key={notification.text} className={`fade-in mb-6 p-4 text-sm rounded-xl border ${
               notification.type === 'success'
                 ? 'bg-green-50 text-green-800 border-green-200'
                 : 'bg-red-50 text-red-800 border-red-200'
@@ -234,7 +251,11 @@ export default function Login() {
           )}
 
           {/* Form */}
-          <form onSubmit={handleLogin} className="space-y-5">
+          <form
+            onSubmit={handleLogin}
+            className={`space-y-5 ${shake ? 'login-shake' : ''}`}
+            onAnimationEnd={(e) => { if (e.target === e.currentTarget) setShake(false); }}
+          >
 
             {/* EMAIL INPUT */}
             {view !== 'guest' && (
@@ -255,10 +276,15 @@ export default function Login() {
             {view === 'login' && (
               <div>
                 <label className="block text-xs font-medium text-gray-800 mb-2">Password</label>
-                <input
-                  type="password" required
-                  value={password} onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] outline-none transition-colors"
+                <PasswordInput
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => { setPassword(e.target.value); setPasswordError(false); }}
+                  aria-invalid={passwordError}
+                  className={`w-full px-4 py-3 border rounded-xl focus:ring-1 focus:ring-[#AF0000] focus:border-[#AF0000] outline-none transition-colors ${
+                    passwordError ? 'border-[#AF0000] bg-red-50' : 'border-gray-300'
+                  }`}
                   placeholder="Enter your password"
                 />
 
@@ -292,9 +318,9 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-36 py-3 text-white bg-[#AF0000] hover:bg-[#8A0000] disabled:opacity-60 rounded-xl font-bold tracking-wide shadow-md hover:shadow-lg transition-all"
+                className="inline-flex items-center justify-center gap-2 min-w-[9rem] px-6 py-3 text-white bg-[#AF0000] hover:bg-[#8A0000] disabled:opacity-60 rounded-xl font-bold tracking-wide shadow-md hover:shadow-lg transition-all"
               >
-                {isSubmitting ? 'PLEASE WAIT...' :
+                {isSubmitting ? <><Spinner /> PLEASE WAIT...</> :
                  view === 'login' ? 'LOG IN' :
                  view === 'guest' ? 'ENTER' :
                  view === 'setup' ? 'SEND LINK' : 'RESET'}
@@ -317,11 +343,9 @@ export default function Login() {
         </div>
       </div>
 
-      {/* RIGHT SIDE: Presentation Image */}
-      <div
-        className="hidden lg:flex w-1/2 relative bg-gray-900 bg-cover bg-center"
-        style={{ backgroundImage: "url('https://github.com/khey25/ALAM_System/blob/main/images/alamsystem_bg.jpg?raw=true')" }}
-      >
+      {/* RIGHT SIDE: Presentation Image (slowly zooms: Ken Burns effect) */}
+      <div className="hidden lg:flex w-1/2 relative bg-gray-900 overflow-hidden">
+        <div className="kenburns absolute inset-0 bg-cover bg-center" style={{ backgroundImage: BG_IMAGE }} aria-hidden="true"></div>
         <div className="absolute inset-0 bg-black/60"></div>
         <div className="relative z-10 flex flex-col justify-center items-end w-full h-full p-16 text-right">
           <h3 className="text-sm font-semibold text-white tracking-widest uppercase mb-1">

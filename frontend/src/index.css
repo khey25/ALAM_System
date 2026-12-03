@@ -1,3 +1,347 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Dark base behind every page, so page fades and slow-loading background photos
+   never flash the browser's default white. (Login and Set Password paint their own white.) */
+html,
+body {
+  background-color: #111827;
+}
+
+/* ---------- ALAM animations ---------- */
+
+/* Item cards fade up one after another (delay set per card in ItemCard.jsx).
+   "backwards" only holds the start frame during the delay, so hover/selected
+   transforms still work once the animation ends. */
+@keyframes alam-fade-up {
+  from { opacity: 0; transform: translateY(18px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.card-enter {
+  animation: alam-fade-up 0.45s ease-out backwards;
+}
+
+/* "RETRIEVED" rubber stamp on claimed cards */
+@keyframes alam-stamp-in {
+  0%   { opacity: 0; transform: rotate(-12deg) scale(1.8); }
+  70%  { opacity: 1; transform: rotate(-12deg) scale(0.92); }
+  100% { opacity: 1; transform: rotate(-12deg) scale(1); }
+}
+.retrieved-stamp {
+  transform: rotate(-12deg);
+  animation: alam-stamp-in 0.4s ease-out 0.25s backwards;
+}
+
+/* Used by the bulk-delete toolbar on the Lost and Found pages */
+@keyframes alam-fade-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.fade-in {
+  animation: alam-fade-in 0.25s ease-out;
+}
+
+/* ---------- Popups (Modal.jsx) ---------- */
+@keyframes alam-overlay-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.modal-overlay {
+  animation: alam-overlay-in 0.2s ease-out;
+}
+
+/* Phones: popups slide up from the bottom like a sheet */
+@keyframes alam-sheet-up {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+/* Tablets and computers: popups fade and zoom in */
+@keyframes alam-zoom-in {
+  from { opacity: 0; transform: scale(0.94) translateY(8px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+.modal-panel {
+  animation: alam-sheet-up 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (min-width: 640px) {
+  .modal-panel {
+    animation: alam-zoom-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* ---------- Toast notifications (Toast.jsx) ---------- */
+@keyframes alam-toast-in {
+  from { opacity: 0; transform: translateX(110%); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.toast-enter {
+  animation: alam-toast-in 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes alam-toast-out {
+  to { opacity: 0; transform: translateX(40%); }
+}
+.toast-leave {
+  animation: alam-toast-out 0.2s ease-in forwards;
+}
+
+/* Shrinking bar under toasts (duration is set inline) */
+@keyframes alam-shrink {
+  from { width: 100%; }
+  to   { width: 0%; }
+}
+.toast-progress {
+  width: 100%;
+  animation-name: alam-shrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* Bottom toast (Reports UNDO) rises into place */
+@keyframes alam-toast-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.toast-up {
+  animation: alam-toast-up 0.3s ease-out;
+}
+
+/* ---------- Success check mark (SuccessDialog.jsx) ---------- */
+.success-check-circle {
+  stroke: #16a34a;
+  stroke-width: 3;
+  stroke-dasharray: 151;
+  stroke-dashoffset: 0;
+  animation: alam-draw-circle 0.5s ease-out backwards;
+}
+@keyframes alam-draw-circle {
+  from { stroke-dashoffset: 151; }
+}
+.success-check-mark {
+  stroke: #16a34a;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 32;
+  stroke-dashoffset: 0;
+  animation: alam-draw-mark 0.35s ease-out 0.45s backwards;
+}
+@keyframes alam-draw-mark {
+  from { stroke-dashoffset: 32; }
+}
+.success-check {
+  animation: alam-pop 0.4s ease-out 0.8s;
+}
+@keyframes alam-pop {
+  50% { transform: scale(1.08); }
+}
+
+/* ---------- Confetti (SuccessDialog.jsx) ---------- */
+@keyframes alam-confetti {
+  0%   { opacity: 1; transform: translate(-50%, -50%) rotate(0deg) scale(0.6); }
+  60%  { opacity: 1; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--r)) scale(1); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y) + 160px)) rotate(var(--r)) scale(1); }
+}
+.confetti-piece {
+  opacity: 0;
+  animation-name: alam-confetti;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1);
+  animation-fill-mode: both;
+}
+
+/* ---------- Login shake on a wrong password ---------- */
+@keyframes alam-shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-8px); }
+  40%, 60% { transform: translateX(8px); }
+}
+.login-shake {
+  animation: alam-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+/* ---------- Page switching (PageTransition.jsx) ---------- */
+/* Opacity only: a transform would break fixed buttons/backgrounds while it runs */
+@keyframes alam-page-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.page-enter {
+  animation: alam-page-in 0.2s ease-out;
+}
+
+/* ---------- Side menu (Navbar.jsx) ---------- */
+@keyframes alam-nav-item-in {
+  from { opacity: 0; transform: translateX(-16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.nav-item-enter {
+  animation: alam-nav-item-in 0.32s ease-out backwards;
+}
+
+/* Notice count bubble pops in when the number changes */
+@keyframes alam-badge-pop {
+  0%   { transform: scale(0); }
+  70%  { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+.badge-pop {
+  animation: alam-badge-pop 0.35s ease-out;
+}
+
+/* ---------- Login / Set Password ---------- */
+/* Slow zoom on the background photo (Ken Burns effect) */
+@keyframes alam-kenburns {
+  from { transform: scale(1) translate(0, 0); }
+  to   { transform: scale(1.15) translate(-2%, -1.5%); }
+}
+.kenburns {
+  animation: alam-kenburns 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* Form slides in from the right for sub-views, from the left when going back */
+@keyframes alam-view-forward {
+  from { opacity: 0; transform: translateX(28px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes alam-view-back {
+  from { opacity: 0; transform: translateX(-28px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.view-forward {
+  animation: alam-view-forward 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.view-back {
+  animation: alam-view-back 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Password checklist ticks pop when a rule is met */
+@keyframes alam-check-pop {
+  0%   { transform: scale(0.4); }
+  70%  { transform: scale(1.2); }
+  100% { transform: scale(1); }
+}
+.check-pop {
+  animation: alam-check-pop 0.25s ease-out;
+}
+
+/* Hide Edge's built-in password eye so it doesn't double up with ours */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}
+
+/* ---------- Admin stat tiles and empty states ---------- */
+@keyframes alam-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.stat-enter {
+  animation: alam-rise 0.45s ease-out backwards;
+}
+.empty-enter {
+  animation: alam-rise 0.4s ease-out;
+}
+
+/* ---------- My Reports progress tracker ---------- */
+@keyframes alam-grow {
+  from { width: 0; }
+}
+.progress-fill {
+  animation: alam-grow 0.7s ease-out 0.2s backwards;
+}
+
+/* ---------- Account History timeline: cards slide in from their side ---------- */
+/* --from: 1 = slides in from the right, -1 = from the left (set per card, sides alternate on wider screens) */
+.timeline-card {
+  opacity: 0;
+  transform: translateX(calc(var(--from, 1) * 40px));
+  transition: opacity 0.5s ease-out, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s;
+}
+@media (min-width: 768px) {
+  .timeline-card {
+    --from: var(--from-md, 1);
+  }
+}
+.timeline-card.is-visible {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* ---------- Maroon scrollbar ---------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #af0000 transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: #af0000;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: #8a0000;
+}
+
+/* ---------- Maroon text highlight ---------- */
+::selection {
+  background-color: #af0000;
+  color: #ffffff;
+}
+
+/* Respect the "reduce motion" setting on the user's device */
+@media (prefers-reduced-motion: reduce) {
+  .card-enter,
+  .retrieved-stamp,
+  .fade-in,
+  .modal-overlay,
+  .modal-panel,
+  .toast-enter,
+  .toast-leave,
+  .toast-up,
+  .success-check,
+  .success-check-circle,
+  .success-check-mark,
+  .login-shake,
+  .page-enter,
+  .nav-item-enter,
+  .badge-pop,
+  .kenburns,
+  .view-forward,
+  .view-back,
+  .check-pop,
+  .stat-enter,
+  .empty-enter,
+  .progress-fill,
+  .animate-ping,
+  .animate-pulse {
+    animation: none;
+  }
+  /* Loading spinners keep turning (they show work is happening), just slower */
+  .animate-spin {
+    animation-duration: 1.5s;
+  }
+  .timeline-card {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+  .toast-progress {
+    animation: none;
+    width: 0;
+  }
+  .confetti-layer {
+    display: none;
+  }
+}
